@@ -1,358 +1,154 @@
-<!DOCTYPE html>
+{% from 'icons.html' import icon, tool, symbols %}
+<!doctype html>
 <html lang="en">
-
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PhotoEditor | Pro Image Adjustments</title>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.12/codemirror.min.css">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.12/theme/dracula.min.css">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono&display=swap"
-        rel="stylesheet">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>PhotoEditor Pro</title>
+    <link rel="stylesheet" href="/static/codemirror/codemirror.min.css">
+    <link rel="stylesheet" href="/static/css/style.css">
 </head>
-
-<body class="dark-theme">
-    <div class="app-container">
-        <!-- Sidebar Controls -->
-        <aside class="sidebar">
-            <div class="brand">
-                <h1>Photo<span>Editor</span> Pro</h1>
-            </div>
-
-            <div class="tabs-nav">
-                <button class="tab-btn active" data-tab="settings">Settings</button>
-                <button class="tab-btn" data-tab="presets">Presets</button>
-                <button class="tab-btn" data-tab="output">Output</button>
-            </div>
-
-            <div class="controls-scroll">
-                <div id="settingsTab" class="tab-content active">
-                    <form id="editorForm">
-                        <section class="control-group">
-                            <h3>Basic Light</h3>
-                            <div class="control">
-                                <label>Exposure</label>
-                                <div class="numeric-control">
-                                    <button type="button" class="step-btn minus" data-param="exposure">-</button>
-                                    <input type="number" data-param="exposure" min="-1000" max="1000" step="1" value="0">
-                                    <button type="button" class="step-btn plus" data-param="exposure">+</button>
-                                </div>
-                            </div>
-                            <div class="control">
-                                <label>Brightness</label>
-                                <div class="numeric-control">
-                                    <button type="button" class="step-btn minus" data-param="brightness">-</button>
-                                    <input type="number" data-param="brightness" min="0" max="1000" step="1" value="200">
-                                    <button type="button" class="step-btn plus" data-param="brightness">+</button>
-                                </div>
-                            </div>
-                            <div class="control">
-                                <label>Contrast</label>
-                                <div class="numeric-control">
-                                    <button type="button" class="step-btn minus" data-param="contrast">-</button>
-                                    <input type="number" data-param="contrast" min="0" max="1000" step="1" value="200">
-                                    <button type="button" class="step-btn plus" data-param="contrast">+</button>
-                                </div>
-                            </div>
-                        </section>
-
-                        <section class="control-group">
-                            <h3>Tone Control</h3>
-                            <div class="control">
-                                <label>Highlights</label>
-                                <div class="numeric-control">
-                                    <button type="button" class="step-btn minus" data-param="highlights">-</button>
-                                    <input type="number" data-param="highlights" min="-1000" max="1000" step="1" value="0">
-                                    <button type="button" class="step-btn plus" data-param="highlights">+</button>
-                                </div>
-                            </div>
-                            <div class="control">
-                                <label>Shadows</label>
-                                <div class="numeric-control">
-                                    <button type="button" class="step-btn minus" data-param="shadows">-</button>
-                                    <input type="number" data-param="shadows" min="-1000" max="1000" step="1" value="0">
-                                    <button type="button" class="step-btn plus" data-param="shadows">+</button>
-                                </div>
-                            </div>
-                            <div class="control">
-                                <label>Whites</label>
-                                <div class="numeric-control">
-                                    <button type="button" class="step-btn minus" data-param="whites">-</button>
-                                    <input type="number" data-param="whites" min="-1000" max="1000" step="1" value="0">
-                                    <button type="button" class="step-btn plus" data-param="whites">+</button>
-                                </div>
-                            </div>
-                            <div class="control">
-                                <label>Blacks</label>
-                                <div class="numeric-control">
-                                    <button type="button" class="step-btn minus" data-param="blacks">-</button>
-                                    <input type="number" data-param="blacks" min="-1000" max="1000" step="1" value="0">
-                                    <button type="button" class="step-btn plus" data-param="blacks">+</button>
-                                </div>
-                            </div>
-                        </section>
-
-                        <section class="control-group">
-                            <h3>Color & Presence</h3>
-                            <div class="control">
-                                <label>Temperature</label>
-                                <div class="numeric-control">
-                                    <button type="button" class="step-btn minus" data-param="temperature">-</button>
-                                    <input type="number" data-param="temperature" min="-1000" max="1000" step="1" value="0">
-                                    <button type="button" class="step-btn plus" data-param="temperature">+</button>
-                                </div>
-                            </div>
-                            <div class="control">
-                                <label>Tint</label>
-                                <div class="numeric-control">
-                                    <button type="button" class="step-btn minus" data-param="tint">-</button>
-                                    <input type="number" data-param="tint" min="-1000" max="1000" step="1" value="0">
-                                    <button type="button" class="step-btn plus" data-param="tint">+</button>
-                                </div>
-                            </div>
-                            <div class="control">
-                                <label>Vibrance</label>
-                                <div class="numeric-control">
-                                    <button type="button" class="step-btn minus" data-param="vibrance">-</button>
-                                    <input type="number" data-param="vibrance" min="-1000" max="1000" step="1" value="0">
-                                    <button type="button" class="step-btn plus" data-param="vibrance">+</button>
-                                </div>
-                            </div>
-                            <div class="control">
-                                <label>Saturation</label>
-                                <div class="numeric-control">
-                                    <button type="button" class="step-btn minus" data-param="saturation">-</button>
-                                    <input type="number" data-param="saturation" min="0" max="1000" step="1" value="200">
-                                    <button type="button" class="step-btn plus" data-param="saturation">+</button>
-                                </div>
-                            </div>
-                            <div class="control">
-                                <label>Clarity</label>
-                                <div class="numeric-control">
-                                    <button type="button" class="step-btn minus" data-param="clarity">-</button>
-                                    <input type="number" data-param="clarity" min="-1000" max="1000" step="1" value="0">
-                                    <button type="button" class="step-btn plus" data-param="clarity">+</button>
-                                </div>
-                            </div>
-                            <div class="control">
-                                <label>Dehaze</label>
-                                <div class="numeric-control">
-                                    <button type="button" class="step-btn minus" data-param="dehaze">-</button>
-                                    <input type="number" data-param="dehaze" min="-1000" max="1000" step="1" value="0">
-                                    <button type="button" class="step-btn plus" data-param="dehaze">+</button>
-                                </div>
-                            </div>
-                            <div class="control">
-                                <label>Sharpness</label>
-                                <div class="numeric-control">
-                                    <button type="button" class="step-btn minus" data-param="sharpness">-</button>
-                                    <input type="number" data-param="sharpness" min="0" max="500" step="1" value="100">
-                                    <button type="button" class="step-btn plus" data-param="sharpness">+</button>
-                                </div>
-                            </div>
-                        </section>
-
-                        <section class="control-group">
-                            <h3>Creative Effects</h3>
-                            <div class="control">
-                                <label>Vignette</label>
-                                <div class="numeric-control">
-                                    <button type="button" class="step-btn minus" data-param="vignette">-</button>
-                                    <input type="number" data-param="vignette" min="-1000" max="1000" step="1" value="0">
-                                    <button type="button" class="step-btn plus" data-param="vignette">+</button>
-                                </div>
-                            </div>
-                            <div class="control">
-                                <label>Sepia</label>
-                                <div class="numeric-control">
-                                    <button type="button" class="step-btn minus" data-param="sepia">-</button>
-                                    <input type="number" data-param="sepia" min="0" max="1000" step="1" value="0">
-                                    <button type="button" class="step-btn plus" data-param="sepia">+</button>
-                                </div>
-                            </div>
-                        </section>
-
-                        <section class="control-group">
-                            <h3>RGB Balancing</h3>
-                            <div class="control">
-                                <label>Red</label>
-                                <div class="numeric-control">
-                                    <button type="button" class="step-btn minus" data-param="red">-</button>
-                                    <input type="number" data-param="red" min="0" max="1000" value="500">
-                                    <button type="button" class="step-btn plus" data-param="red">+</button>
-                                </div>
-                            </div>
-                            <div class="control">
-                                <label>Green</label>
-                                <div class="numeric-control">
-                                    <button type="button" class="step-btn minus" data-param="green">-</button>
-                                    <input type="number" data-param="green" min="0" max="1000" value="500">
-                                    <button type="button" class="step-btn plus" data-param="green">+</button>
-                                </div>
-                            </div>
-                            <div class="control">
-                                <label>Blue</label>
-                                <div class="numeric-control">
-                                    <button type="button" class="step-btn minus" data-param="blue">-</button>
-                                    <input type="number" data-param="blue" min="0" max="1000" value="500">
-                                    <button type="button" class="step-btn plus" data-param="blue">+</button>
-                                </div>
-                            </div>
-                        </section>
-                    </form>
+<body>
+    {{ symbols() }}
+    <header>
+        <h1>
+            <svg class="aperture" viewBox="0 0 32 32" aria-hidden="true">
+                <circle cx="16" cy="16" r="15" fill="currentColor"/>
+                <g fill="#191a1d" stroke="#191a1d" stroke-width="1.6">
+                    <path d="M13 10.8h6l3 5.2-3 5.2h-6L10 16Z"/>
+                    {% for angle in range(0,360,60) %}
+                    <path transform="rotate({{angle}} 16 16)" d="M16 10.8H32"/>
+                    {% endfor %}
+                </g>
+            </svg>
+            PhotoEditor <span>PRO</span>
+        </h1>
+        <div class="file">{{ icon('photo') }}<span id="filename">{{photo.name}}</span>
+            <span id="sample" {% if not photo.sample %}hidden{% endif %}>Sample</span>
+        </div>
+        <div class="actions">
+            {{ tool('undoBtn', 'undo', 'Undo (Ctrl+Z)') }}
+            {{ tool('redoBtn', 'redo', 'Redo (Ctrl+Shift+Z)') }}
+            <i></i>
+            <button id="uploadBtn" aria-label="Import" title="Import a JPG, PNG or WebP photo">{{ icon('import') }}<span>Import</span></button>
+            <input type="file" id="imageInput" accept=".png,.jpg,.jpeg,.webp" hidden>
+            <button class="primary" id="exportBtn">{{ icon('export') }}Export</button>
+        </div>
+    </header>
+    <main id="canvasContainer" aria-label="Photo workspace">
+        <div id="viewport">
+            <div id="picture">
+                <img id="mainPreview" draggable="false" src="{{photo.url}}" alt="Edited photo">
+                <div id="compareLayer" hidden>
+                    <img id="originalPreview" draggable="false" alt="Original photo" src="{{photo.url}}">
+                    <div class="split"></div>
+                    <input id="compareSlider" type="range" min="0" max="100" value="50" aria-label="Before and after split">
                 </div>
-
-                <div id="presetsTab" class="tab-content">
-                    <div class="save-preset-panel">
-                        <div class="control-divider">Save Current Style</div>
-                        <input id="presetNameInput" class="text-input" type="text" maxlength="40" placeholder="Preset name">
-                        <button id="savePresetBtn" class="primary-btn full-width">Save Preset</button>
-                        <div id="savePresetStatus" class="status-msg"></div>
-                    </div>
-
-                    <div class="presets-header">
-                        <div class="control-divider">Preserved Styles</div>
-                        <button id="clearPresetsBtn" class="danger-btn mini">Clear All</button>
-                    </div>
-                    <div id="presetsLibrary" class="presets-library">
-                        <!-- Presets will be injected here -->
-                    </div>
-                    <div id="presetsEmptyState" class="empty-presets" style="display: none;">
-                        <div class="empty-icon">📁</div>
-                        <p>No presets saved yet</p>
-                        <span class="empty-hint">Import some to get started</span>
-                    </div>
-                    
-                    <div class="import-section">
-                        <div class="control-divider">Bulk Import Presets</div>
-                        <p class="import-hint">Paste JSON array of presets to expand your library</p>
-                        <textarea id="presetImportArea" class="import-textarea" spellcheck="false"></textarea>
-                        <button id="applyImportBtn" class="primary-btn full-width">Import Presets</button>
-                        <button id="copyTemplateBtn" class="secondary-btn full-width" style="margin-top: 8px;">Copy Format Template</button>
-                        <div id="importStatus" class="status-msg"></div>
-                    </div>
-                </div>
-
-                <div id="outputTab" class="tab-content">
-                    <section class="control-group">
-                        <h3>Export Settings</h3>
-                        <div class="control">
-                            <label for="exportFormat">Format</label>
-                            <select id="exportFormat" class="custom-select">
-                                <option value="jpeg">JPEG</option>
-                                <option value="png">PNG</option>
-                                <option value="webp">WEBP</option>
-                            </select>
+            </div>
+        </div>
+        <div id="loading" role="status" hidden>Updating preview…</div>
+        <div class="toolbar" role="group" aria-label="Photo tools">
+            {{ tool('cropBtn', 'crop', 'Crop to center square') }}
+            {{ tool('rotateLeft', 'left', 'Rotate left') }}
+            {{ tool('rotateRight', 'right', 'Rotate right') }}
+            {{ tool('flipHorizontal', 'flip', 'Flip horizontally') }}
+            {{ tool('flipVertical', 'flip', 'Flip vertically') }}
+            <i></i>
+            <button class="tool" id="compareBtn" aria-label="Compare" aria-pressed="false" title="Compare before and after">{{icon('compare')}}<span>Compare</span></button>
+            <i></i>
+            {{ tool('zoomOut', 'minus', 'Zoom out') }}
+            <button id="zoom" class="tool" title="Toggle actual size and fit"></button>
+            {{ tool('zoomIn', 'plus', 'Zoom in') }}
+            {{ tool('fit', 'fit', 'Fit to workspace') }}
+        </div>
+    </main>
+    <aside aria-label="Photo adjustments">
+        <nav aria-label="Editing panels">
+            {% for id, name in [('edit','Adjust'), ('presets','Presets'), ('json','JSON')] %}
+            <button data-tab="{{id}}" aria-controls="{{id}}Tab" aria-pressed="{{'true' if loop.first else 'false'}}">{{icon(id)}}{{name}}</button>
+            {% endfor %}
+        </nav>
+        <div class="panel" id="editTab">
+            <div class="analysis">
+                <canvas id="histogramCanvas" width="600" height="162" aria-label="RGB histogram"></canvas>
+                <div id="imageMeta"></div>
+            </div>
+            <div id="editorForm">
+                {% for id, title, keys in [
+                    ('light', 'Light', ['exposure','brightness','contrast','highlights','shadows','whites','blacks']),
+                    ('color', 'Color', ['temperature','tint','vibrance','saturation']),
+                    ('detail','Detail',['clarity','dehaze','sharpness']),
+                    ('effects','Effects',['vignette','sepia']),
+                    ('rgb','RGB balance',['red','green','blue'])
+                ] %}
+                <section>
+                    <h2>
+                        <button class="heading" aria-expanded="{{'true' if loop.index <= 2 else 'false'}}" aria-controls="{{id}}Controls">
+                            {{icon(id)}}{{title}}{{icon('down')}}
+                        </button>
+                        {{tool(id + 'Reset', 'left', 'Reset ' + title)}}
+                    </h2>
+                    <div id="{{id}}Controls" {% if loop.index > 2 %}hidden{% endif %}>
+                        {% for key in keys %}
+                        <div class="control" data-param="{{key}}">
+                            <label for="{{key}}">{{key|capitalize}}</label>
+                            <input type="number" aria-label="{{key|capitalize}} value" step="any" value="0">
+                            <input type="range" id="{{key}}" value="0" min="-100" max="100" title="Double-click to reset">
                         </div>
-                        <div class="control">
-                            <label>Quality</label>
-                            <div class="numeric-control">
-                                <button type="button" class="step-btn export-step minus" data-export-param="quality">-</button>
-                                <input id="exportQuality" type="number" min="1" max="100" step="1" value="95">
-                                <button type="button" class="step-btn export-step plus" data-export-param="quality">+</button>
-                            </div>
-                        </div>
-                        <div class="control">
-                            <label>Width</label>
-                            <div class="numeric-control">
-                                <button type="button" class="step-btn export-step minus" data-export-param="width">-</button>
-                                <input id="exportWidth" type="number" min="1" step="10" placeholder="Original">
-                                <button type="button" class="step-btn export-step plus" data-export-param="width">+</button>
-                            </div>
-                        </div>
-                        <div class="control">
-                            <label>Height</label>
-                            <div class="numeric-control">
-                                <button type="button" class="step-btn export-step minus" data-export-param="height">-</button>
-                                <input id="exportHeight" type="number" min="1" step="10" placeholder="Original">
-                                <button type="button" class="step-btn export-step plus" data-export-param="height">+</button>
-                            </div>
-                        </div>
-                        <label class="checkbox-row">
-                            <input id="lockAspect" type="checkbox" checked>
-                            <span>Lock aspect ratio</span>
-                        </label>
-                        <button id="useOriginalSizeBtn" class="secondary-btn full-width">Use Original Size</button>
-                    </section>
-                </div>
+                        {% endfor %}
+                    </div>
+                </section>
+                {% endfor %}
             </div>
-
-            <div class="sidebar-footer">
-                <div class="btn-grid">
-                    <button id="resetAllBtn" class="secondary-btn">Hard Reset</button>
-                    <button id="copyPresetBtn" class="secondary-btn">Copy Preset</button>
-                </div>
-                <div class="btn-grid">
-                    <button id="uploadBtn" class="primary-btn">Import</button>
-                    <button id="exportBtn" class="primary-btn" disabled>Export</button>
-                </div>
-                <input type="file" id="imageInput" accept="image/*" hidden>
+        </div>
+        <div class="panel" id="presetsTab" hidden>
+            <h2>Preset library <button class="quiet" id="clearPresetsBtn">Clear all</button></h2>
+            <div id="presetsLibrary"></div>
+            <details>
+                <summary>Import presets</summary>
+                <textarea id="presetImportArea" spellcheck="false" placeholder="Paste a JSON array of presets" aria-label="Preset JSON"></textarea>
+                <button id="copyTemplateBtn">Copy template</button>
+                <button id="applyImportBtn" class="primary">Import</button>
+            </details>
+        </div>
+        <div class="panel" id="jsonTab" hidden>
+            <h2>Configuration <button id="copyJsonBtn">{{icon('copy')}}Copy</button></h2>
+            <div id="jsonEditorContainer"></div>
+            <p id="jsonStatus" role="status">Settings synced</p>
+        </div>
+        <footer>
+            <button id="resetAllBtn">{{icon('left')}}Reset all</button>
+            <button id="savePresetBtn">{{icon('save')}}Save preset</button>
+        </footer>
+    </aside>
+    <dialog id="presetDialog" aria-labelledby="saveTitle">
+        <form id="saveForm">
+            <h2 id="saveTitle">Save preset {{tool('closeSave','close','Close')}}</h2>
+            <label>Preset name<input id="presetNameInput" maxlength="40" required pattern=".*\S.*" autofocus></label>
+            <button class="primary">Save preset</button>
+        </form>
+    </dialog>
+    <dialog id="exportDialog" aria-labelledby="exportTitle">
+        <form id="exportForm">
+            <h2 id="exportTitle">Export photo {{tool('closeExport','close','Close')}}</h2>
+            <label>Format<select id="exportFormat"><option value="jpeg">JPEG</option><option value="png">PNG</option><option value="webp">WebP</option></select></label>
+            <label>Quality (%)<input id="exportQuality" type="number" min="1" max="100" value="95" required></label>
+            <div class="dimensions">
+                <label>Width (px)<input id="exportWidth" type="number" min="1"></label>
+                <label>Height (px)<input id="exportHeight" type="number" min="1"></label>
             </div>
-        </aside>
-
-        <!-- Main Content Split -->
-        <main class="main-workspace">
-            <div class="preview-pane">
-                <div class="toolbar">
-                    <div class="transform-controls">
-                        <button id="rotateLeft" class="icon-btn" title="Rotate Left">↺</button>
-                        <button id="rotateRight" class="icon-btn" title="Rotate Right">↻</button>
-                        <button id="flipHorizontal" class="icon-btn" title="Flip Horizontal">↔</button>
-                        <button id="flipVertical" class="icon-btn" title="Flip Vertical">↕</button>
-                        <button id="cropBtn" class="icon-btn" title="Crop">✂️</button>
-                    </div>
-                    <div class="view-controls">
-                        <button id="compareBtn" class="secondary-btn mini" disabled>Compare</button>
-                    </div>
-                    <div class="history-controls">
-                        <button id="undoBtn" class="secondary-btn mini" disabled>Undo</button>
-                        <button id="redoBtn" class="secondary-btn mini" disabled>Redo</button>
-                    </div>
-                </div>
-
-                <div id="canvasContainer" class="canvas-container">
-                    <div id="dropZone" class="drop-zone">
-                        <div class="drop-icon">🖼️</div>
-                        <p>Drag an image here to start</p>
-                    </div>
-                    <img id="mainPreview" style="max-width: 100%; max-height: 100%; object-fit: contain; display: none;">
-                    <div id="compareLayer" class="compare-layer" style="display: none;">
-                        <img id="originalPreview" alt="Original preview">
-                    </div>
-                    <input id="compareSlider" class="compare-slider" type="range" min="0" max="100" value="50" aria-label="Before after split" style="display: none;">
-                    
-                    <!-- Loading Overlay -->
-                    <div id="loadingOverlay" class="loading-overlay" style="display: none;">
-                        <div class="spinner"></div>
-                        <p>Processing...</p>
-                    </div>
-                </div>
-                <div class="analysis-strip">
-                    <div id="imageMeta" class="image-meta">No image loaded</div>
-                    <canvas id="histogramCanvas" width="260" height="72" aria-label="Image histogram"></canvas>
-                </div>
+            <div class="size-options">
+                <label><input id="lockAspect" type="checkbox" checked>Lock aspect ratio</label>
+                <button class="quiet" type="button" id="useOriginalSizeBtn">Original size</button>
             </div>
-
-            <div class="editor-pane">
-                <div class="pane-header">
-                    <h3>JSON Configuration <span>JSON</span></h3>
-                    <button id="copyJsonBtn" class="mini-btn">Copy</button>
-                </div>
-                <div id="jsonEditorContainer"></div>
-                <div class="editor-footer">
-                    <p id="jsonStatus" class="status-msg">State Synced</p>
-                </div>
-            </div>
-        </main>
-
-
-    </div>
-
-    <!-- Scripts -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.12/codemirror.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.12/mode/javascript/javascript.min.js"></script>
-    <script src="{{ url_for('static', filename='js/editor.js') }}"></script>
+            <p id="exportError" role="alert" hidden></p>
+            <button class="primary" id="download">{{icon('export')}}Download</button>
+        </form>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+    <script type="application/json" id="editorData">{{dict(photo=photo, defaults=defaults)|tojson}}</script>
+    <script src="/static/codemirror/codemirror.min.js"></script>
+    <script src="/static/codemirror/javascript.min.js"></script>
+    <script src="/static/js/editor.js"></script>
 </body>
-
 </html>

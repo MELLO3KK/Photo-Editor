@@ -15,6 +15,9 @@ class ImageProcessor:
         else:
             img = Image.open(image_input)
             
+        # Browsers display the original using its camera orientation.
+        if img.getexif().get(274, 1) != 1:
+            img = ImageOps.exif_transpose(img)
         if img.mode != 'RGB':
             img = img.convert('RGB')
         

@@ -1,6 +1,7 @@
 import io
 import os
 import uuid
+from pathlib import Path
 from flask import Flask, render_template, request, jsonify, session
 from werkzeug.utils import secure_filename
 from processor import ImageProcessor
@@ -11,6 +12,7 @@ app.secret_key = os.urandom(24)
 
 # In-memory storage for images (filename: bytes)
 image_store = {}
+SAMPLE_PATH = Path(app.static_folder) / 'Patagonia.png'
 ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'webp'}
 EXPORT_FORMATS = {
     'jpeg': ('JPEG', 'image/jpeg', 'jpg'),
@@ -94,24 +96,16 @@ def serialize_image(image, export_options=None):
 
 @app.route('/')
 def index():
-    # Get default settings from processor
     defaults = ImageProcessor.get_default_settings()
-    settings = {k: request.args.get(k, str(v)) for k, v in defaults.items() if k != 'crop'}
-    
-    # Cast to appropriate types
-    for k, v in settings.items():
-        try:
-            settings[k] = float(v) if '.' in v or v in ['0', '200', '500'] else v
-        except:
-            pass
-    
-    # Generate preview URL if there is an original file in session
-    preview_url = None
-    if session.get('original_file'):
-        import urllib.parse
-        preview_url = f"/preview?{urllib.parse.urlencode(settings)}"
-        
-    return render_template('index.html', settings=settings, preview_url=preview_url)
+    filename = session.get('original_file')
+    if filename in image_store:
+        photo = describe_image(filename)
+    else:
+        with Image.open(SAMPLE_PATH) as sample:
+            photo = dict(name=SAMPLE_PATH.name, url='/static/' + SAMPLE_PATH.name,
+                         width=sample.width, height=sample.height, format=sample.format,
+                         file_size=SAMPLE_PATH.stat().st_size, sample=True)
+    return render_template('index.html', photo=photo, defaults=defaults)
 
 @app.route('/upload', methods=['POST'])
 def upload_file():
@@ -123,18 +117,23 @@ def upload_file():
     if file and allowed_file(file.filename):
         filename = secure_filename(f"{uuid.uuid4()}_{file.filename}")
         
-        # Store image in memory
-        image_store[filename] = file.read()
+        content = file.read()
+        try:
+            with Image.open(io.BytesIO(content)) as image:
+                image.load()
+        except (OSError, ValueError, Image.DecompressionBombError):
+            return jsonify({'error': 'Could not read this image. Try a different file.'}), 400
+        image_store[filename] = content
         
         # Initialize session state for this image
         session['original_file'] = filename
+        session['display_name'] = file.filename
         session['history'] = [filename]
         session['history_index'] = 0
         
         return jsonify({
             'success': True,
-            'filename': filename,
-            'url': f'/uploads/{filename}'
+            **describe_image(filename)
         })
     return jsonify({'error': 'Invalid file type'}), 400
 
@@ -191,21 +190,37 @@ def image_metadata():
     if not filename or filename not in image_store:
         return jsonify({'error': 'No image uploaded'}), 400
 
+    return jsonify(describe_image(filename))
+
+def describe_image(filename):
     img = Image.open(io.BytesIO(image_store[filename]))
-    return jsonify({
+    width, height = img.size
+    if img.getexif().get(274) in (5, 6, 7, 8):
+        width, height = height, width
+    return {
+        'name': session.get('display_name', filename),
+        'url': f'/uploads/{filename}',
         'filename': filename,
-        'width': img.width,
-        'height': img.height,
+        'width': width,
+        'height': height,
         'format': img.format or filename.rsplit('.', 1)[-1].upper(),
         'mode': img.mode,
         'megapixels': round((img.width * img.height) / 1_000_000, 2),
         'file_size': len(image_store[filename]),
-    })
+    }
+
+def editor_image(source):
+    if source == 'sample':
+        return Image.open(SAMPLE_PATH)
+    filename = session.get('original_file')
+    if filename in image_store and source in (None, filename):
+        return Image.open(io.BytesIO(image_store[filename]))
+    return None
 
 @app.route('/preview')
 def preview_image():
-    filename = session.get('original_file')
-    if not filename or filename not in image_store:
+    original_img = editor_image(request.args.get('source'))
+    if original_img is None:
         return "No image uploaded", 400
         
     # Extract settings from query parameters or a JSON config
@@ -238,7 +253,6 @@ def preview_image():
             except (ValueError, TypeError):
                 pass
     
-    original_img = Image.open(io.BytesIO(image_store[filename]))
     processed_img = ImageProcessor.apply_adjustments(original_img, settings)
     
     # Return image directly with optimized quality for faster previews
@@ -251,14 +265,13 @@ def export_image():
     data = request.json or {}
     settings = normalize_settings(data.get('settings', {}))
     export_options = data.get('export_options', {})
-    filename = session.get('original_file')
+    original_img = editor_image(data.get('source'))
     
-    if not filename or filename not in image_store:
+    if original_img is None:
         return jsonify({'error': 'No image to export'}), 400
         
     from flask import send_file
     
-    original_img = Image.open(io.BytesIO(image_store[filename]))
     processed_img = ImageProcessor.apply_adjustments(original_img, settings)
     
     img_io, mimetype, extension = serialize_image(processed_img, export_options)
@@ -283,6 +296,7 @@ def clear_session():
             del image_store[item]
 
     session.pop('original_file', None)
+    session.pop('display_name', None)
     session.pop('history', None)
     session.pop('history_index', None)
     return jsonify({'success': True})

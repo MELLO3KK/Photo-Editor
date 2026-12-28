@@ -1,13 +1,7 @@
-document.addEventListener('DOMContentLoaded', () => {
-    const DEFAULTS = {
-        exposure: 0, brightness: 200, contrast: 200,
-        highlights: 0, shadows: 0, whites: 0, blacks: 0,
-        temperature: 0, tint: 0, vibrance: 0, saturation: 200,
-        clarity: 0, dehaze: 0,
-        red: 500, green: 500, blue: 500,
-        rotation: 0, flip_h: false, flip_v: false, sharpness: 100, crop: null,
-        vignette: 0, sepia: 0
-    };
+(() => {
+    const $ = id => document.getElementById(id);
+    const data = JSON.parse($('editorData').textContent);
+    const DEFAULTS = data.defaults;
     const PRESETS_STORAGE_KEY = 'photoEditor.presets.v2';
 
     const builtinPresets = [
@@ -57,686 +51,556 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     ];
 
-    let currentState = { ...DEFAULTS };
-    let history = [JSON.stringify(DEFAULTS)];
+
+
+    let photo = data.photo;
+    let state = { ...DEFAULTS };
+    let history = [JSON.stringify(state)];
     let historyIndex = 0;
-    let isUpdatingFromCode = false;
-    let isUpdatingFromUI = false;
-    let activePresetId = null;
-    let currentFilename = null;
-    let originalImageUrl = null;
-    let originalImageInfo = null;
-    let previewTimeout = null;
-    let historyTimeout = null;
-    let lastPreviewId = 0;
-
-    const mainPreview = document.getElementById('mainPreview');
-    const originalPreview = document.getElementById('originalPreview');
-    const compareLayer = document.getElementById('compareLayer');
-    const compareSlider = document.getElementById('compareSlider');
-    const compareBtn = document.getElementById('compareBtn');
-    const canvasContainer = document.getElementById('canvasContainer');
-    const loadingOverlay = document.getElementById('loadingOverlay');
-    const editorForm = document.getElementById('editorForm');
-    const jsonStatus = document.getElementById('jsonStatus');
-    const imageMeta = document.getElementById('imageMeta');
-    const histogramCanvas = document.getElementById('histogramCanvas');
-    const exportFormat = document.getElementById('exportFormat');
-    const exportQuality = document.getElementById('exportQuality');
-    const exportWidth = document.getElementById('exportWidth');
-    const exportHeight = document.getElementById('exportHeight');
-    const lockAspect = document.getElementById('lockAspect');
-    const useOriginalSizeBtn = document.getElementById('useOriginalSizeBtn');
-    const importArea = document.getElementById('presetImportArea');
-    const applyImportBtn = document.getElementById('applyImportBtn');
-    const importStatus = document.getElementById('importStatus');
-    const presetNameInput = document.getElementById('presetNameInput');
-    const savePresetBtn = document.getElementById('savePresetBtn');
-    const savePresetStatus = document.getElementById('savePresetStatus');
-    const paramInputs = document.querySelectorAll('[data-param]');
-
-    const jsonEditor = CodeMirror(document.getElementById('jsonEditorContainer'), {
-        value: JSON.stringify(currentState, null, 4),
-        mode: "application/json",
-        theme: "dracula",
-        lineNumbers: true,
-        tabSize: 4,
-        viewportMargin: Infinity
+    let presets = loadPresets();
+    const source = () => photo.sample ? 'sample' : photo.filename;
+    const preview = $('mainPreview');
+    const viewport = $('viewport');
+    const comparison = $('compareLayer');
+    const controls = [...document.querySelectorAll('[data-param]')];
+    const editor = CodeMirror($('jsonEditorContainer'), {
+        mode: 'application/json', lineNumbers: true, tabSize: 2,
+        lineWrapping: true, screenReaderLabel: 'Photo settings JSON'
     });
 
-    let presets = loadPresets();
-
-    function loadPresets() {
-        try {
-            const raw = localStorage.getItem(PRESETS_STORAGE_KEY);
-            if (!raw) return [...builtinPresets];
-            const saved = JSON.parse(raw);
-            return Array.isArray(saved) ? saved : [...builtinPresets];
-        } catch {
-            return [...builtinPresets];
-        }
+    let toastTimer;
+    function notify(message) {
+        clearTimeout(toastTimer);
+        $('toast').textContent = message;
+        $('toast').hidden = false;
+        toastTimer = setTimeout(() => $('toast').hidden = true, 3500);
     }
 
-    function savePresets() {
-        localStorage.setItem(PRESETS_STORAGE_KEY, JSON.stringify(presets));
+    // Keep the processor's original units in JSON and presets. Center the UI
+    // sliders at neutral, including controls with asymmetric gain ranges.
+    function scale(key, positive) {
+        if (key === 'exposure') return 200; // stops
+        if (DEFAULTS[key] === 200) return positive ? 8 : 2;
+        if (DEFAULTS[key] === 100) return positive ? 4 : 1;
+        return DEFAULTS[key] === 500 ? 5 : 10;
     }
 
-    function escapeHtml(value) {
-        return String(value || '').replace(/[&<>"']/g, char => ({
-            '&': '&amp;',
-            '<': '&lt;',
-            '>': '&gt;',
-            '"': '&quot;',
-            "'": '&#039;'
-        }[char]));
-    }
-
-    function updateUIFromState(state) {
-        isUpdatingFromUI = true;
-        paramInputs.forEach(input => {
-            const param = input.getAttribute('data-param');
-            if (state[param] !== undefined) input.value = state[param];
-        });
-        document.getElementById('flipHorizontal').classList.toggle('active', Boolean(state.flip_h));
-        document.getElementById('flipVertical').classList.toggle('active', Boolean(state.flip_v));
-        document.getElementById('cropBtn').classList.toggle('active', Boolean(state.crop));
-        isUpdatingFromUI = false;
-    }
-
-    function syncStateToEditor() {
-        isUpdatingFromCode = true;
-        jsonEditor.setValue(JSON.stringify(currentState, null, 4));
-        isUpdatingFromCode = false;
-        jsonStatus.textContent = "State Synced";
-        jsonStatus.classList.remove('error');
-        updateUIFromState(currentState);
-    }
-
-    function saveHistory() {
-        const stateStr = JSON.stringify(currentState);
-        if (stateStr === history[historyIndex]) return;
-        history = history.slice(0, historyIndex + 1);
-        history.push(stateStr);
-        historyIndex++;
-        updateHistoryButtons();
-    }
-
-    function scheduleHistorySave() {
-        clearTimeout(historyTimeout);
-        historyTimeout = setTimeout(saveHistory, 650);
-    }
-
-    function updateHistoryButtons() {
-        document.getElementById('undoBtn').disabled = historyIndex <= 0;
-        document.getElementById('redoBtn').disabled = historyIndex >= history.length - 1;
-    }
-
-    function hardReset(toState = DEFAULTS) {
-        currentState = { ...DEFAULTS, ...toState };
-        syncStateToEditor();
-        renderPreview();
-        saveHistory();
-    }
-
-    function renderPresets() {
-        const presetsLibrary = document.getElementById('presetsLibrary');
-        const emptyState = document.getElementById('presetsEmptyState');
-        const clearBtn = document.getElementById('clearPresetsBtn');
-
-        presetsLibrary.innerHTML = '';
-
-        if (presets.length === 0) {
-            presetsLibrary.style.display = 'none';
-            emptyState.style.display = 'flex';
-            clearBtn.style.opacity = '0.3';
-            clearBtn.style.pointerEvents = 'none';
-            return;
-        }
-
-        presetsLibrary.style.display = 'grid';
-        emptyState.style.display = 'none';
-        clearBtn.style.opacity = '1';
-        clearBtn.style.pointerEvents = 'all';
-
-        presets.forEach((preset, index) => {
-            const tile = document.createElement('div');
-            tile.className = `preset-tile ${activePresetId === index ? 'active' : ''}`;
-            tile.innerHTML = `
-                <div class="info">
-                    <h4>${escapeHtml(preset.name)}</h4>
-                    <p>${escapeHtml(preset.desc || 'Custom style')}</p>
-                </div>
-                <button type="button" class="preset-delete" title="Delete preset">Delete</button>
-            `;
-
-            tile.addEventListener('click', () => {
-                activePresetId = index;
-                hardReset({ ...DEFAULTS, ...preset.settings });
-                renderPresets();
-            });
-
-            tile.querySelector('.preset-delete').addEventListener('click', event => {
-                event.stopPropagation();
-                presets.splice(index, 1);
-                if (activePresetId === index) activePresetId = null;
-                savePresets();
-                renderPresets();
-            });
-
-            presetsLibrary.appendChild(tile);
-        });
-    }
-
-    function renderPreview() {
-        if (!currentFilename) return;
-        clearTimeout(previewTimeout);
-        previewTimeout = setTimeout(fetchBackendPreview, 450);
-    }
-
-    async function fetchBackendPreview() {
-        if (!currentFilename) return;
-
-        loadingOverlay.style.display = 'flex';
-        const previewId = ++lastPreviewId;
-        const config = encodeURIComponent(btoa(JSON.stringify(currentState)));
-        const previewUrl = `/preview?config=${config}&v=${Date.now()}`;
-
-        const img = new Image();
-        img.onload = () => {
-            if (previewId !== lastPreviewId) return;
-            mainPreview.src = previewUrl;
-            loadingOverlay.style.display = 'none';
-        };
-        img.onerror = () => {
-            if (previewId === lastPreviewId) loadingOverlay.style.display = 'none';
-        };
-        img.src = previewUrl;
-    }
-
-    async function fetchMetadata() {
-        try {
-            const resp = await fetch('/metadata');
-            if (!resp.ok) return;
-            originalImageInfo = await resp.json();
-            updateMetadataPanel();
-            updateExportPlaceholders();
-        } catch (error) {
-            console.error(error);
-        }
-    }
-
-    function formatBytes(bytes) {
-        if (!Number.isFinite(bytes)) return '';
-        if (bytes < 1024) return `${bytes} B`;
-        if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-        return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-    }
-
-    function updateMetadataPanel() {
-        if (!originalImageInfo) {
-            imageMeta.textContent = 'No image loaded';
-            return;
-        }
-
-        imageMeta.innerHTML = `
-            <strong>${escapeHtml(originalImageInfo.format || 'Image')}</strong>
-            ${originalImageInfo.width} x ${originalImageInfo.height}px
-            · ${originalImageInfo.megapixels} MP
-            · ${formatBytes(originalImageInfo.file_size)}
-        `;
-    }
-
-    function updateExportPlaceholders() {
-        if (!originalImageInfo) return;
-        exportWidth.placeholder = String(originalImageInfo.width);
-        exportHeight.placeholder = String(originalImageInfo.height);
-    }
-
-    function getExportOptions() {
-        return {
-            format: exportFormat.value,
-            quality: parseInt(exportQuality.value, 10) || 95,
-            width: exportWidth.value ? parseInt(exportWidth.value, 10) : null,
-            height: exportHeight.value ? parseInt(exportHeight.value, 10) : null
-        };
-    }
-
-    function setAspectHeightFromWidth() {
-        if (!lockAspect.checked || !originalImageInfo || !exportWidth.value) return;
-        const ratio = originalImageInfo.height / originalImageInfo.width;
-        exportHeight.value = Math.max(1, Math.round(parseInt(exportWidth.value, 10) * ratio));
-    }
-
-    function setAspectWidthFromHeight() {
-        if (!lockAspect.checked || !originalImageInfo || !exportHeight.value) return;
-        const ratio = originalImageInfo.width / originalImageInfo.height;
-        exportWidth.value = Math.max(1, Math.round(parseInt(exportHeight.value, 10) * ratio));
-    }
-
-    function loadImage(url) {
-        originalImageUrl = url;
-        originalPreview.src = url;
-        mainPreview.src = url;
-        mainPreview.style.display = 'block';
-        canvasContainer.classList.add('has-image');
-        compareBtn.disabled = false;
-        renderPreview();
-    }
-
-    async function handleUpload(file) {
-        const formData = new FormData();
-        formData.append('file', file);
-        loadingOverlay.style.display = 'flex';
-
-        try {
-            const resp = await fetch('/upload', { method: 'POST', body: formData });
-            const data = await resp.json();
-            if (data.success) {
-                currentFilename = data.filename;
-                document.getElementById('exportBtn').disabled = false;
-                loadImage(data.url);
-                hardReset();
-                await fetchMetadata();
+    function syncControls() {
+        for (const row of controls) {
+            const key = row.dataset.param;
+            const delta = state[key] - DEFAULTS[key];
+            const value = Number((delta / scale(key, delta > 0)).toFixed(3));
+            row.classList.toggle('changed', delta !== 0);
+            for (const input of row.querySelectorAll('input')) {
+                if (input.type !== 'number' || document.activeElement !== input) input.value = value;
             }
-        } catch (error) {
-            console.error(error);
-        } finally {
-            loadingOverlay.style.display = 'none';
         }
+        $('flipHorizontal').setAttribute('aria-pressed', state.flip_h);
+        $('flipVertical').setAttribute('aria-pressed', state.flip_v);
+        $('cropBtn').setAttribute('aria-pressed', !!state.crop);
+        $('cropBtn').title = state.crop ? 'Remove crop' : 'Crop to center square';
+        $('undoBtn').disabled = historyIndex === 0;
+        $('redoBtn').disabled = historyIndex === history.length - 1;
+        $('jsonStatus').textContent = 'Settings synced';
+        $('jsonStatus').classList.remove('error');
     }
+
+    function update(next, {record = true, fromCode = false} = {}) {
+        state = next;
+        const snapshot = JSON.stringify(state);
+        if (record && snapshot !== history[historyIndex]) {
+            history.splice(historyIndex + 1);
+            history.push(snapshot);
+            historyIndex++;
+        }
+        if (!fromCode) editor.setValue(JSON.stringify(state, null, 2));
+        syncControls();
+        renderPreview();
+        if (!$('presetsTab').hidden) renderPresets();
+    }
+
+    function stepHistory(step) {
+        if (!history[historyIndex + step]) return;
+        historyIndex += step;
+        update(JSON.parse(history[historyIndex]), {record: false});
+    }
+
+    $('undoBtn').onclick = () => stepHistory(-1);
+    $('redoBtn').onclick = () => stepHistory(1);
+    $('resetAllBtn').onclick = () => update({ ...DEFAULTS });
+    document.addEventListener('keydown', event => {
+        if (event.target.matches('input:not([type=range]), textarea, select') || document.querySelector('dialog[open]')) return;
+        if (event.key === 'Escape') setCompare(false);
+        if (!(event.ctrlKey || event.metaKey)) return;
+        const key = event.key.toLowerCase();
+        if (key === 'z' || key === 'y') {
+            event.preventDefault();
+            stepHistory(event.shiftKey || key === 'y' ? 1 : -1);
+        }
+    });
+
+    for (const row of controls) {
+        const key = row.dataset.param;
+        const number = row.querySelector('input[type=number]');
+        const range = $(key);
+        if (key === 'sepia') range.min = '0';
+        if (key === 'exposure') {
+            range.min = '-5';
+            range.max = '5';
+            range.step = '0.01';
+        }
+        number.min = range.min;
+        number.max = range.max;
+        const apply = (input, record) => {
+            const value = Math.max(+range.min, Math.min(+range.max, input.valueAsNumber));
+            if (Number.isFinite(value)) {
+                update({...state, [key]: DEFAULTS[key] + value * scale(key, value > 0)}, {record});
+            }
+        };
+        range.oninput = () => apply(range, false);
+        range.onchange = () => apply(range, true);
+        range.ondblclick = () => update({...state, [key]: DEFAULTS[key]});
+        number.onfocus = () => number.select();
+        number.oninput = () => apply(number, false);
+        number.onblur = () => update({...state});
+        number.onkeydown = event => {
+            if (event.key === 'Enter') number.blur();
+        };
+    }
+    for (const heading of document.querySelectorAll('.heading')) {
+        const group = $(heading.getAttribute('aria-controls'));
+        heading.onclick = () => {
+            group.hidden = !group.hidden;
+            heading.setAttribute('aria-expanded', !group.hidden);
+        };
+        heading.nextElementSibling.onclick = () => {
+            const next = {...state};
+            for (const row of group.querySelectorAll('[data-param]')) {
+                next[row.dataset.param] = DEFAULTS[row.dataset.param];
+            }
+            update(next);
+        };
+    }
+
+    function dimensions(settings) {
+        if (settings.crop) return settings.crop;
+        if (settings.rotation % 180) return {width: photo.height, height: photo.width};
+        return photo;
+    }
+    function squareCrop(settings) {
+        const {width, height} = dimensions({...settings, crop: null});
+        const size = Math.min(width, height);
+        return {x: Math.round((width-size)/2), y: Math.round((height-size)/2), width: size, height: size};
+    }
+    function rotate(delta) {
+        const next = {...state, rotation: (state.rotation + delta + 360) % 360};
+        if (state.crop) {
+            const {x, y, width, height} = state.crop;
+            const bounds = dimensions({...state, crop: null});
+            const clockwise = (delta > 0) !== (state.flip_h !== state.flip_v);
+            next.crop = {
+                x: clockwise ? bounds.height - y - height : y,
+                y: clockwise ? x : bounds.width - x - width,
+                width: height, height: width
+            };
+        }
+        update(next);
+    }
+    $('rotateLeft').onclick = () => rotate(-90);
+    $('rotateRight').onclick = () => rotate(90);
+    $('flipHorizontal').onclick = () => update({...state, flip_h: !state.flip_h});
+    $('flipVertical').onclick = () => update({...state, flip_v: !state.flip_v});
+    $('cropBtn').onclick = () => update({...state, crop: state.crop ? null : squareCrop(state)});
+
+    // A CSS approximation provides immediate drag feedback while the server
+    // renders the accurate result. Only the most recent result may replace it.
+    let rendered = DEFAULTS;
+    let previewTimer;
+    let requestId = 0;
+    function previewUrl(settings) {
+        const query = new URLSearchParams({source: source(), config: btoa(JSON.stringify(settings))});
+        return '/preview?' + query;
+    }
+    function renderPreview() {
+        const id = ++requestId;
+        clearTimeout(previewTimer);
+        $('loading').hidden = true;
+        if (!comparison.hidden) refreshOriginal();
+        if (Object.keys(DEFAULTS).every(key => state[key] === DEFAULTS[key])) {
+            rendered = DEFAULTS;
+            preview.style.filter = '';
+            preview.src = photo.url;
+            return;
+        }
+        const brightness = 2 ** ((state.exposure-rendered.exposure)/200) * state.brightness / (rendered.brightness || 200);
+        const contrast = state.contrast / (rendered.contrast || 200);
+        const saturation = state.saturation / (rendered.saturation || 200);
+        preview.style.filter = `brightness(${brightness}) contrast(${contrast}) saturate(${saturation})`;
+        previewTimer = setTimeout(async () => {
+            const requested = state;
+            const image = new Image();
+            const loadingTimer = setTimeout(() => {
+                if (id === requestId) $('loading').hidden = false;
+            }, 300);
+            try {
+                image.src = previewUrl(requested);
+                await image.decode();
+                if (id !== requestId) return;
+                rendered = requested;
+                preview.src = image.src;
+            } catch {
+                if (id === requestId) notify('Preview unavailable. Try importing the photo again.');
+            } finally {
+                clearTimeout(loadingTimer);
+                if (id === requestId) {
+                    preview.style.filter = '';
+                    $('loading').hidden = true;
+                }
+            }
+        }, 160);
+    }
+
+    function refreshOriginal() {
+        const {rotation, crop, flip_h, flip_v} = state;
+        const url = rotation || crop || flip_h || flip_v
+            ? previewUrl({rotation, crop, flip_h, flip_v}) : photo.url;
+        if ($('originalPreview').getAttribute('src') !== url) $('originalPreview').src = url;
+    }
+    function setCompare(active) {
+        comparison.hidden = !active;
+        $('compareBtn').setAttribute('aria-pressed', active);
+        if (active) refreshOriginal();
+    }
+    $('compareBtn').onclick = () => setCompare(comparison.hidden);
+    $('compareSlider').oninput = () => comparison.style.setProperty('--split', $('compareSlider').value + '%');
+    $('compareSlider').oninput();
+
+    let zoom = null;
+    function resizePicture(center = false) {
+        const width = preview.naturalWidth || photo.width;
+        const height = preview.naturalHeight || photo.height;
+        const ratio = zoom ?? Math.min(viewport.clientWidth / width, viewport.clientHeight / height);
+        $('picture').style.width = Math.round(width * ratio) + 'px';
+        $('picture').style.height = Math.round(height * ratio) + 'px';
+        $('zoom').textContent = Math.round(ratio * 100) + '%';
+        $('zoomOut').disabled = ratio <= 0.05;
+        $('zoomIn').disabled = ratio >= 8;
+        viewport.classList.toggle('zoomed', viewport.scrollWidth > viewport.clientWidth || viewport.scrollHeight > viewport.clientHeight);
+        if (center) {
+            viewport.scrollLeft = (viewport.scrollWidth - viewport.clientWidth) / 2;
+            viewport.scrollTop = (viewport.scrollHeight - viewport.clientHeight) / 2;
+        }
+        return ratio;
+    }
+    function setZoom(value) {
+        zoom = value;
+        resizePicture(true);
+    }
+    $('zoomIn').onclick = () => setZoom(Math.min(8, resizePicture() * 1.25));
+    $('zoomOut').onclick = () => setZoom(Math.max(.05, resizePicture() / 1.25));
+    $('fit').onclick = () => setZoom(null);
+    $('zoom').onclick = () => setZoom(zoom === null ? 1 : null);
+    new ResizeObserver(() => resizePicture()).observe(viewport);
+    viewport.onpointerdown = event => {
+        if (!viewport.classList.contains('zoomed') || !comparison.hidden) return;
+        viewport.setPointerCapture(event.pointerId);
+        const startX = viewport.scrollLeft + event.clientX;
+        const startY = viewport.scrollTop + event.clientY;
+        viewport.onpointermove = move => {
+            viewport.scrollLeft = startX - move.clientX;
+            viewport.scrollTop = startY - move.clientY;
+        };
+    };
+    viewport.onlostpointercapture = () => viewport.onpointermove = null;
 
     function drawHistogram() {
-        const ctx = histogramCanvas.getContext('2d');
-        const width = histogramCanvas.width;
-        const height = histogramCanvas.height;
+        const canvas = $('histogramCanvas');
+        const ctx = canvas.getContext('2d');
+        const {width, height} = canvas;
         ctx.clearRect(0, 0, width, height);
-        ctx.fillStyle = '#0a0a0b';
-        ctx.fillRect(0, 0, width, height);
-
-        if (!mainPreview.complete || !mainPreview.naturalWidth) return;
-
         const sample = document.createElement('canvas');
-        const sampleSize = 160;
-        sample.width = sampleSize;
-        sample.height = sampleSize;
-        const sampleCtx = sample.getContext('2d', { willReadFrequently: true });
-        sampleCtx.drawImage(mainPreview, 0, 0, sampleSize, sampleSize);
-
-        let pixels;
-        try {
-            pixels = sampleCtx.getImageData(0, 0, sampleSize, sampleSize).data;
-        } catch {
-            return;
-        }
-
-        const bins = 64;
-        const channels = [
-            { values: new Array(bins).fill(0), color: 'rgba(255, 88, 88, 0.85)' },
-            { values: new Array(bins).fill(0), color: 'rgba(77, 222, 128, 0.75)' },
-            { values: new Array(bins).fill(0), color: 'rgba(76, 201, 240, 0.85)' }
-        ];
-
+        sample.width = 360;
+        sample.height = 240;
+        const sampleCtx = sample.getContext('2d');
+        sampleCtx.drawImage(preview, 0, 0, sample.width, sample.height);
+        const pixels = sampleCtx.getImageData(0, 0, sample.width, sample.height).data;
+        const colors = ['#ff575b', '#41d994', '#6093ff'];
+        const bins = colors.map(() => new Array(256).fill(0));
         for (let i = 0; i < pixels.length; i += 4) {
-            channels[0].values[Math.floor(pixels[i] / 4)]++;
-            channels[1].values[Math.floor(pixels[i + 1] / 4)]++;
-            channels[2].values[Math.floor(pixels[i + 2] / 4)]++;
+            for (let c = 0; c < 3; c++) bins[c][pixels[i+c]]++;
         }
-
-        const max = Math.max(...channels.flatMap(channel => channel.values), 1);
-        channels.forEach(channel => {
+        const peak = Math.max(...bins.flat(), 1);
+        ctx.globalCompositeOperation = 'screen';
+        bins.forEach((values, channel) => {
             ctx.beginPath();
-            ctx.strokeStyle = channel.color;
-            ctx.lineWidth = 1.5;
-            channel.values.forEach((value, index) => {
-                const x = (index / (bins - 1)) * width;
-                const y = height - (value / max) * (height - 8) - 4;
-                if (index === 0) ctx.moveTo(x, y);
-                else ctx.lineTo(x, y);
+            ctx.moveTo(0, height);
+            values.forEach((value, i) => {
+                const y = height - (height-8) * Math.sqrt(value / peak);
+                ctx.lineTo(i * width / 255, y);
             });
+            ctx.lineTo(width, height);
+            ctx.fillStyle = colors[channel] + '91';
+            ctx.fill();
+            ctx.strokeStyle = colors[channel];
+            ctx.lineWidth = 1.6;
             ctx.stroke();
         });
     }
 
-    function updateCompareClip() {
-        const value = compareSlider.value;
-        compareLayer.style.clipPath = `inset(0 ${100 - value}% 0 0)`;
-        canvasContainer.style.setProperty('--compare-position', `${value}%`);
+    function showMetadata() {
+        $('filename').textContent = photo.name;
+        $('sample').hidden = !photo.sample;
+        const bytes = photo.file_size;
+        const size = bytes >= 1048576 ? (bytes/1048576).toFixed(2) + ' MB' : Math.ceil(bytes/1024) + ' KB';
+        $('imageMeta').innerHTML = `${photo.width} × ${photo.height} px <b></b> ${photo.format} <b></b> ${size}`;
     }
-
-    function setCompareActive(isActive) {
-        if (!originalImageUrl) return;
-        compareLayer.style.display = isActive ? 'flex' : 'none';
-        compareSlider.style.display = isActive ? 'block' : 'none';
-        compareBtn.classList.toggle('active', isActive);
-        canvasContainer.classList.toggle('compare-active', isActive);
-        updateCompareClip();
-    }
-
-    editorForm.addEventListener('input', event => {
-        if (isUpdatingFromUI) return;
-        const input = event.target;
-        const param = input.getAttribute('data-param');
-        if (!param) return;
-
-        const value = parseFloat(input.value);
-        if (Number.isNaN(value)) return;
-
-        currentState[param] = value;
-        activePresetId = null;
-        syncStateToEditor();
-        renderPreview();
-        renderPresets();
-        scheduleHistorySave();
-    });
-
-    document.querySelectorAll('.step-btn[data-param]').forEach(btn => {
-        btn.addEventListener('click', () => {
-            const param = btn.getAttribute('data-param');
-            const input = document.querySelector(`input[data-param="${param}"]`);
-            if (!input) return;
-
-            const step = parseFloat(input.getAttribute('step')) || 1;
-            const currentVal = parseFloat(input.value) || 0;
-            let newVal = btn.classList.contains('minus') ? currentVal - step : currentVal + step;
-            const min = parseFloat(input.getAttribute('min'));
-            const max = parseFloat(input.getAttribute('max'));
-            if (!Number.isNaN(min)) newVal = Math.max(min, newVal);
-            if (!Number.isNaN(max)) newVal = Math.min(max, newVal);
-
-            input.value = newVal;
-            input.dispatchEvent(new Event('input', { bubbles: true }));
-        });
-    });
-
-    document.querySelectorAll('.export-step').forEach(btn => {
-        btn.addEventListener('click', () => {
-            const key = btn.getAttribute('data-export-param');
-            const input = document.getElementById(`export${key.charAt(0).toUpperCase()}${key.slice(1)}`);
-            const step = parseFloat(input.getAttribute('step')) || 1;
-            const currentVal = parseFloat(input.value || input.placeholder) || 0;
-            let next = btn.classList.contains('minus') ? currentVal - step : currentVal + step;
-            const min = parseFloat(input.getAttribute('min'));
-            const max = parseFloat(input.getAttribute('max'));
-            if (!Number.isNaN(min)) next = Math.max(min, next);
-            if (!Number.isNaN(max)) next = Math.min(max, next);
-            input.value = Math.round(next);
-            input.dispatchEvent(new Event('input', { bubbles: true }));
-        });
-    });
-
-    jsonEditor.on('change', () => {
-        if (isUpdatingFromCode) return;
-
+    preview.onload = () => {
+        resizePicture();
+        drawHistogram();
+    };
+    let importing = false;
+    async function upload(file) {
+        if (!file || importing) return;
+        if (!/\.(png|jpe?g|webp)$/i.test(file.name)) return notify('Choose a JPG, PNG or WebP image.');
+        importing = true;
+        $('uploadBtn').disabled = $('exportBtn').disabled = true;
+        notify('Importing photo…');
+        const form = new FormData();
+        form.append('file', file);
         try {
-            const newState = JSON.parse(jsonEditor.getValue());
-            const filteredState = {};
-            Object.keys(DEFAULTS).forEach(key => {
-                filteredState[key] = newState[key] !== undefined ? newState[key] : DEFAULTS[key];
-            });
-
-            currentState = filteredState;
-            activePresetId = null;
-            updateUIFromState(currentState);
-            jsonStatus.textContent = "State Synced";
-            jsonStatus.classList.remove('error');
-            renderPreview();
-            renderPresets();
-            scheduleHistorySave();
+            const response = await fetch('/upload', {method: 'POST', body: form});
+            const result = await response.json();
+            if (!result.success) return notify(result.error);
+            photo = result;
+            showMetadata();
+            history = [JSON.stringify(DEFAULTS)];
+            historyIndex = 0;
+            setCompare(false);
+            setZoom(null);
+            update({...DEFAULTS});
+            $('useOriginalSizeBtn').click();
+            $('toast').hidden = true;
         } catch {
-            jsonStatus.textContent = "Invalid JSON Structure";
-            jsonStatus.classList.add('error');
+            notify('Could not import this photo. Try again.');
+        } finally {
+            importing = false;
+            $('uploadBtn').disabled = $('exportBtn').disabled = false;
         }
-    });
+    }
+    $('uploadBtn').onclick = () => $('imageInput').click();
+    $('imageInput').onchange = event => {
+        upload(event.target.files[0]);
+        event.target.value = '';
+    };
+    document.ondragover = event => {
+        event.preventDefault();
+        $('canvasContainer').classList.add('drag-hover');
+    };
+    document.ondragleave = event => {
+        if (!event.relatedTarget) $('canvasContainer').classList.remove('drag-hover');
+    };
+    document.ondrop = event => {
+        event.preventDefault();
+        $('canvasContainer').classList.remove('drag-hover');
+        upload(event.dataTransfer.files[0]);
+    };
 
-    document.getElementById('resetAllBtn').addEventListener('click', () => {
-        activePresetId = null;
-        hardReset();
-        renderPresets();
-    });
-
-    document.getElementById('undoBtn').addEventListener('click', () => {
-        if (historyIndex <= 0) return;
-        historyIndex--;
-        currentState = JSON.parse(history[historyIndex]);
-        activePresetId = null;
-        syncStateToEditor();
-        renderPreview();
-        renderPresets();
-        updateHistoryButtons();
-    });
-
-    document.getElementById('redoBtn').addEventListener('click', () => {
-        if (historyIndex >= history.length - 1) return;
-        historyIndex++;
-        currentState = JSON.parse(history[historyIndex]);
-        activePresetId = null;
-        syncStateToEditor();
-        renderPreview();
-        renderPresets();
-        updateHistoryButtons();
-    });
-
-    document.getElementById('clearPresetsBtn').addEventListener('click', () => {
-        if (presets.length === 0) return;
-        if (!confirm("Clear all presets?")) return;
-
-        presets = [];
-        activePresetId = null;
-        savePresets();
-        renderPresets();
-        importStatus.textContent = "All presets cleared.";
-        importStatus.className = "status-msg";
-        setTimeout(() => importStatus.textContent = '', 3000);
-    });
-
-    savePresetBtn.addEventListener('click', () => {
-        const name = presetNameInput.value.trim();
-        if (!name) {
-            savePresetStatus.textContent = "Name the preset first.";
-            savePresetStatus.className = "status-msg error";
-            return;
+    // Presets and the code editor share the same settings format.
+    function readSettings(input) {
+        if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('Expected a settings object.');
+        const next = {...DEFAULTS};
+        for (const key of Object.keys(DEFAULTS)) {
+            if (!(key in input)) continue;
+            const value = input[key];
+            if (key === 'crop') {
+                if (value !== null && (!['x','y','width','height'].every(k => Number.isInteger(value[k]))
+                    || value.width <= 0 || value.height <= 0)) throw Error('Invalid crop dimensions.');
+            } else if (typeof value !== typeof DEFAULTS[key] ||
+                (typeof value === 'number' && !Number.isFinite(value))) {
+                throw Error('Invalid value for ' + key + '.');
+            }
+            next[key] = value;
         }
+        return next;
+    }
 
-        presets.unshift({
-            name,
-            desc: "Saved from current settings",
-            settings: { ...currentState }
-        });
-        presetNameInput.value = '';
-        activePresetId = 0;
-        savePresets();
-        renderPresets();
-        savePresetStatus.textContent = "Preset saved.";
-        savePresetStatus.className = "status-msg success";
-        setTimeout(() => savePresetStatus.textContent = '', 2500);
-    });
-
-    importArea.placeholder = "Example JSON Format:\n\n" + JSON.stringify(builtinPresets, null, 2);
-
-    applyImportBtn.addEventListener('click', () => {
-        const rawJson = importArea.value.trim();
-        if (!rawJson) {
-            importStatus.textContent = "Please paste some JSON data first.";
-            importStatus.className = "status-msg error";
-            return;
-        }
-
+    function loadPresets() {
         try {
-            const imported = JSON.parse(rawJson);
-            if (!Array.isArray(imported)) throw new Error("Input must be a JSON array of presets.");
+            const saved = JSON.parse(localStorage.getItem(PRESETS_STORAGE_KEY));
+            if (Array.isArray(saved)) return saved;
+        } catch { /* Private browsing may disable storage. */ }
+        return [...builtinPresets];
+    }
 
-            const valid = imported.filter(preset => preset.name && preset.settings);
-            presets.push(...valid);
-            savePresets();
+    function savePresets(next) {
+        try {
+            localStorage.setItem(PRESETS_STORAGE_KEY, JSON.stringify(next));
+            presets = next;
             renderPresets();
-            importArea.value = '';
-            importStatus.textContent = `Imported ${valid.length} presets.`;
-            importStatus.className = "status-msg success";
-            setTimeout(() => importStatus.textContent = '', 3000);
-        } catch (error) {
-            importStatus.textContent = "Error: " + error.message;
-            importStatus.className = "status-msg error";
+            return true;
+        } catch {
+            return false;
         }
-    });
+    }
 
-    document.getElementById('copyTemplateBtn').addEventListener('click', () => {
-        navigator.clipboard.writeText(JSON.stringify(builtinPresets, null, 4)).then(() => {
-            const btn = document.getElementById('copyTemplateBtn');
-            const originalText = btn.textContent;
-            btn.textContent = "Copied Template!";
-            setTimeout(() => btn.textContent = originalText, 2000);
-        });
-    });
-
-    document.getElementById('uploadBtn').addEventListener('click', () => document.getElementById('imageInput').click());
-    document.getElementById('imageInput').addEventListener('change', event => {
-        if (event.target.files[0]) handleUpload(event.target.files[0]);
-    });
-
-    canvasContainer.addEventListener('dragover', event => {
-        event.preventDefault();
-        canvasContainer.classList.add('drag-hover');
-    });
-
-    canvasContainer.addEventListener('dragleave', event => {
-        if (event.relatedTarget === null || !canvasContainer.contains(event.relatedTarget)) {
-            canvasContainer.classList.remove('drag-hover');
+    function renderPresets() {
+        const library = $('presetsLibrary');
+        library.replaceChildren();
+        $('clearPresetsBtn').disabled = !presets.length;
+        if (!presets.length) {
+            const empty = document.createElement('p');
+            empty.textContent = 'Save your adjustments or import a preset to start your library.';
+            library.append(empty);
         }
-    });
-
-    canvasContainer.addEventListener('drop', event => {
-        event.preventDefault();
-        canvasContainer.classList.remove('drag-hover');
-        const file = event.dataTransfer.files[0];
-        if (file && file.type.startsWith('image/')) handleUpload(file);
-    });
-
-    document.getElementById('rotateRight').addEventListener('click', () => {
-        currentState.rotation = (currentState.rotation + 90) % 360;
-        activePresetId = null;
-        syncStateToEditor();
-        renderPreview();
-        saveHistory();
-        renderPresets();
-    });
-
-    document.getElementById('rotateLeft').addEventListener('click', () => {
-        currentState.rotation = (currentState.rotation - 90) % 360;
-        activePresetId = null;
-        syncStateToEditor();
-        renderPreview();
-        saveHistory();
-        renderPresets();
-    });
-
-    document.getElementById('flipHorizontal').addEventListener('click', () => {
-        currentState.flip_h = !currentState.flip_h;
-        activePresetId = null;
-        syncStateToEditor();
-        renderPreview();
-        saveHistory();
-        renderPresets();
-    });
-
-    document.getElementById('flipVertical').addEventListener('click', () => {
-        currentState.flip_v = !currentState.flip_v;
-        activePresetId = null;
-        syncStateToEditor();
-        renderPreview();
-        saveHistory();
-        renderPresets();
-    });
-
-    document.getElementById('cropBtn').addEventListener('click', () => {
-        if (!originalImageInfo) return;
-
-        if (currentState.crop) {
-            currentState.crop = null;
-        } else {
-            const side = Math.min(originalImageInfo.width, originalImageInfo.height);
-            currentState.crop = {
-                x: Math.round((originalImageInfo.width - side) / 2),
-                y: Math.round((originalImageInfo.height - side) / 2),
-                width: side,
-                height: side
+        presets.forEach((preset, index) => {
+            const tile = document.createElement('div');
+            tile.className = 'preset';
+            const apply = document.createElement('button');
+            apply.textContent = preset.name;
+            const description = document.createElement('small');
+            description.textContent = preset.desc || 'Custom preset';
+            apply.append(description);
+            const selected = Object.keys(DEFAULTS).every(k =>
+                JSON.stringify(state[k]) === JSON.stringify(preset.settings[k] ?? DEFAULTS[k]));
+            tile.classList.toggle('selected', selected);
+            apply.setAttribute('aria-pressed', selected);
+            apply.onclick = () => {
+                try {
+                    update(readSettings(preset.settings));
+                } catch (error) {
+                    notify(error.message);
+                }
             };
-        }
-
-        activePresetId = null;
-        syncStateToEditor();
-        renderPreview();
-        saveHistory();
-        renderPresets();
-    });
-
-    compareBtn.addEventListener('click', () => {
-        setCompareActive(compareLayer.style.display === 'none');
-    });
-
-    compareSlider.addEventListener('input', updateCompareClip);
-    mainPreview.addEventListener('load', drawHistogram);
-
-    exportWidth.addEventListener('input', setAspectHeightFromWidth);
-    exportHeight.addEventListener('input', setAspectWidthFromHeight);
-    useOriginalSizeBtn.addEventListener('click', () => {
-        exportWidth.value = '';
-        exportHeight.value = '';
-        updateExportPlaceholders();
-    });
-    exportFormat.addEventListener('change', () => {
-        exportQuality.disabled = exportFormat.value === 'png';
-    });
-
-    document.getElementById('copyJsonBtn').addEventListener('click', () => {
-        navigator.clipboard.writeText(jsonEditor.getValue());
-        const btn = document.getElementById('copyJsonBtn');
-        btn.textContent = "Copied!";
-        setTimeout(() => btn.textContent = "Copy", 1000);
-    });
-
-    document.getElementById('copyPresetBtn').addEventListener('click', () => {
-        navigator.clipboard.writeText(JSON.stringify(currentState, null, 4)).then(() => {
-            const btn = document.getElementById('copyPresetBtn');
-            const originalText = btn.textContent;
-            btn.textContent = "Copied!";
-            setTimeout(() => btn.textContent = originalText, 1500);
+            const remove = document.createElement('button');
+            remove.className = 'tool';
+            remove.title = 'Delete ' + preset.name;
+            remove.setAttribute('aria-label', remove.title);
+            remove.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>';
+            remove.onclick = () => {
+                if (confirm('Delete “' + preset.name + '”?') &&
+                    !savePresets(presets.filter((_, i) => i !== index))) notify('Could not save library changes.');
+            };
+            tile.append(apply, remove);
+            library.append(tile);
         });
-    });
-
-    document.querySelectorAll('.tab-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-            document.querySelectorAll('.tab-btn').forEach(tab => tab.classList.remove('active'));
-            document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
-            btn.classList.add('active');
-            document.getElementById(`${btn.dataset.tab}Tab`).classList.add('active');
-        });
-    });
-
-    document.getElementById('exportBtn').addEventListener('click', async () => {
+    }
+    $('clearPresetsBtn').onclick = () => {
+        if (confirm('Delete all presets, including built-in presets?') && !savePresets([])) notify('Could not clear presets.');
+    };
+    $('savePresetBtn').onclick = () => $('presetDialog').showModal();
+    $('closeSave').onclick = () => $('presetDialog').close();
+    $('saveForm').onsubmit = event => {
+        event.preventDefault();
+        const name = $('presetNameInput').value.trim();
+        const saved = savePresets([{name, settings: {...state}}, ...presets]);
+        $('presetDialog').close();
+        if (saved) $('presetNameInput').value = '';
+        notify(saved ? 'Preset saved.' : 'Could not save this preset. Check browser storage.');
+    };
+    $('applyImportBtn').onclick = () => {
         try {
-            const options = getExportOptions();
-            const resp = await fetch('/export', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ settings: currentState, export_options: options })
-            });
-            if (!resp.ok) throw new Error('Export failed');
+            const items = JSON.parse($('presetImportArea').value);
+            if (!Array.isArray(items) || !items.length) throw Error('Paste an array of presets.');
+            for (const item of items) {
+                if (!item?.name || typeof item.name !== 'string') throw Error('Each preset needs a name.');
+                readSettings(item.settings);
+            }
+            if (!savePresets([...presets, ...items])) throw Error('Could not save these presets.');
+            $('presetImportArea').value = '';
+            notify('Imported ' + items.length + ' preset(s).');
+        } catch (error) {
+            notify(error.message);
+        }
+    };
+    async function copy(text) {
+        try {
+            await navigator.clipboard.writeText(text);
+            notify('Copied to clipboard.');
+        } catch {
+            notify('Clipboard unavailable. Select and copy the text manually.');
+        }
+    }
+    $('copyTemplateBtn').onclick = () => copy(JSON.stringify(builtinPresets, null, 2));
+    $('copyJsonBtn').onclick = () => copy(editor.getValue());
+    editor.on('change', (_, change) => {
+        if (change.origin === 'setValue') return;
+        try {
+            update(readSettings(JSON.parse(editor.getValue())), {fromCode: true});
+        } catch (error) {
+            $('jsonStatus').textContent = error instanceof SyntaxError ? 'Invalid JSON. Keeping the last valid settings.' : error.message;
+            $('jsonStatus').classList.add('error');
+        }
+    });
+    for (const tab of document.querySelectorAll('[data-tab]')) {
+        tab.onclick = () => {
+            for (const button of document.querySelectorAll('[data-tab]')) {
+                button.setAttribute('aria-pressed', button === tab);
+                $(button.getAttribute('aria-controls')).hidden = button !== tab;
+            }
+            if (tab.dataset.tab === 'json') editor.refresh();
+            if (tab.dataset.tab === 'presets') renderPresets();
+        };
+    }
 
-            const blob = await resp.blob();
-            const url = window.URL.createObjectURL(blob);
+    const width = $('exportWidth');
+    const height = $('exportHeight');
+    const lock = $('lockAspect');
+    function resizeExport(changed, other) {
+        if (!lock.checked) return;
+        const ratio = Number(other.placeholder) / Number(changed.placeholder);
+        other.value = changed.value ? Math.max(1, Math.round(changed.value * ratio)) : '';
+    }
+    width.oninput = () => resizeExport(width, height);
+    height.oninput = () => resizeExport(height, width);
+    lock.onchange = () => width.value ? width.oninput() : height.oninput();
+    $('useOriginalSizeBtn').onclick = () => width.value = height.value = '';
+    $('exportFormat').onchange = () => {
+        $('exportQuality').disabled = $('exportFormat').value === 'png';
+    };
+    $('exportBtn').onclick = () => {
+        const size = dimensions(state);
+        width.placeholder = size.width;
+        height.placeholder = size.height;
+        lock.onchange();
+        $('exportError').hidden = true;
+        $('exportDialog').showModal();
+    };
+    $('closeExport').onclick = () => $('exportDialog').close();
+    $('exportForm').onsubmit = async event => {
+        event.preventDefault();
+        $('download').disabled = true;
+        $('exportError').hidden = true;
+        const options = {
+            format: $('exportFormat').value,
+            quality: +$('exportQuality').value,
+            width: +width.value || null,
+            height: +height.value || null
+        };
+        const filename = photo.name.replace(/\.[^.]+$/, '');
+        try {
+            const response = await fetch('/export', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({source: source(), settings: state, export_options: options})
+            });
+            if (!response.ok) throw Error('Export failed.');
+            const url = URL.createObjectURL(await response.blob());
             const link = document.createElement('a');
             link.href = url;
-            link.download = `edited-photo.${options.format === 'jpeg' ? 'jpg' : options.format}`;
-            document.body.appendChild(link);
+            link.download = filename + '-edited.' + (options.format === 'jpeg' ? 'jpg' : options.format);
             link.click();
-            link.remove();
-            window.URL.revokeObjectURL(url);
-        } catch (error) {
-            console.error(error);
+            setTimeout(() => URL.revokeObjectURL(url), 30000);
+            $('exportDialog').close();
+            notify('Download started.');
+        } catch {
+            $('exportError').textContent = 'Export failed. Check the dimensions and try again.';
+            $('exportError').hidden = false;
+        } finally {
+            $('download').disabled = false;
         }
-    });
+    };
 
-    renderPresets();
-    updateHistoryButtons();
-    updateCompareClip();
-});
+    showMetadata();
+    update(state);
+    if (preview.complete && preview.naturalWidth) preview.onload();
+})();

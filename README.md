@@ -91,6 +91,24 @@ python app.py
 ```
 Visit `http://localhost:5000` to start editing.
 
+### Using the workspace
+
+Start with the editable sample or import a JPEG, PNG, or WebP using **Import** or drag and drop. Refreshing the page reopens the last imported original while its server session is available. Export your edits or save a preset before refreshing.
+
+- **Adjust** groups the sliders by Light, Color, Detail, Effects, and RGB balance. Double-click a slider to reset it. Exposure is in stops. Other sliders show changes relative to neutral. The JSON tab and saved presets retain the processor's original units.
+- **Compare** lets you drag a divider across the photo. The original follows the same rotation, flips, and crop as the edited preview. The crop button toggles a centered square.
+- Use **Ctrl+Z** and **Ctrl+Shift+Z** for undo and redo. On macOS use Command. Click the zoom percentage to toggle actual size and fit. Drag a zoomed photo to pan.
+- **Export** offers JPEG, PNG, and WebP. Leave both dimensions blank to keep the edited size.
+
+The bundled [sample photo](static/Patagonia.png) was made with the built-in image generation tool.
+
+<details>
+<summary>Sample photo prompt</summary>
+
+Create a breathtaking professional travel and adventure landscape photograph, horizontal 3:2 landscape aspect ratio. A single distant hiker in a vivid burnt orange hooded jacket and black trousers, back to us, standing still on the tip of a dark textured rock outcrop in the lower middle of the frame, looking out into an IMMENSE wilderness. Hiker is small, about 12 percent of image height, unmistakable bright orange human silhouette. Sweeping layered dark blue-green ridges and towering rugged snow-streaked jagged Patagonian mountain peaks on both sides, framing a luminous winding turquoise glacial lake far down between them. At sunset the peaks catch exquisite warm copper light, with low mist gathering between the ridges softly backlit in a warm amber haze. Sky at top with streaky peach, pale apricot clouds against dusty slate blue. Beautiful cinematic complementary color grade, rich deep petrol teal shadows and luminous peach orange highlights. Crisp details in rocky foreground, depth, scale, believable natural atmosphere, fine film grain. Realistic professional outdoor editorial photo shot on full frame camera, natural and awe inspiring. No text, no graphics, no border, no logo, no watermark, no interface.
+
+</details>
+
 ---
 
 ## 🔌 API Reference
