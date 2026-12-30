@@ -1,7 +1,32 @@
 import cv2
 import numpy as np
 from PIL import Image, ImageEnhance, ImageOps
-import os
+
+
+class InvalidCrop(ValueError):
+    pass
+
+
+def apply_geometry(img, settings):
+    """Crop coordinates are in pixels after rotation and reflection."""
+    if settings.get('rotation'):
+        img = img.rotate(-settings['rotation'], expand=True)
+    if settings.get('flip_h'):
+        img = ImageOps.mirror(img)
+    if settings.get('flip_v'):
+        img = ImageOps.flip(img)
+
+    crop = settings.get('crop')
+    if crop is not None:
+        keys = ('x', 'y', 'width', 'height')
+        if not isinstance(crop, dict) or any(type(crop.get(k)) is not int for k in keys):
+            raise InvalidCrop('Crop coordinates must be whole pixels.')
+        x, y, w, h = (crop[k] for k in keys)
+        if x < 0 or y < 0 or w < 1 or h < 1 or x + w > img.width or y + h > img.height:
+            raise InvalidCrop('Crop must fit inside the photo.')
+        img = img.crop((x, y, x + w, y + h))
+    return img
+
 
 class ImageProcessor:
     @staticmethod
@@ -176,23 +201,7 @@ class ImageProcessor:
             enhancer = ImageEnhance.Sharpness(img)
             img = enhancer.enhance(settings['sharpness'] / 100.0)
             
-        # Rotation
-        if 'rotation' in settings and settings['rotation'] != 0:
-            img = img.rotate(-settings['rotation'], expand=True) # Counter-clockwise to match JS
-
-        # Flip
-        if settings.get('flip_h'):
-            img = ImageOps.mirror(img)
-        if settings.get('flip_v'):
-            img = ImageOps.flip(img)
-
-        # Crop (x, y, w, h)
-        if 'crop' in settings and settings['crop']:
-            crop = settings['crop']
-            x, y, w, h = int(crop['x']), int(crop['y']), int(crop['width']), int(crop['height'])
-            img = img.crop((x, y, x + w, y + h))
-
-        return img
+        return apply_geometry(img, settings)
 
     @staticmethod
     def get_default_settings():

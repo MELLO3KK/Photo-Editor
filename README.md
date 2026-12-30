@@ -93,10 +93,12 @@ Visit `http://localhost:5000` to start editing.
 
 ### Using the workspace
 
-Start with the editable sample or import a JPEG, PNG, or WebP using **Import** or drag and drop. Refreshing the page reopens the last imported original while its server session is available. Export your edits or save a preset before refreshing.
+Start with the editable sample or import a JPEG, PNG, or WebP using **Import** or drag and drop. Refreshing the same tab restores your last committed settings and up to 100 undo and 100 redo steps when browser session storage is available. Imported originals live in server memory. Export your work before changing photos, closing the tab, or restarting the server.
 
+- **Looks** previews seven styles and the original on your photo. On phones, swipe the strip to see more. Pick a look, set its intensity, then fine-tune the sliders. Manual adjustments keep the resulting values and exit intensity mode. Choosing another look replaces the adjustments but keeps your crop, rotation, and flips. **Original** clears the adjustments and keeps the framing.
+- **Crop** (C) opens the full photo with a grid. Drag a corner to resize, drag inside to reposition, or choose an aspect ratio. With the frame focused, arrow keys move it, Ctrl or Command plus arrows resize it, and Shift increases the step to ten pixels. Select **Apply crop** to commit or Escape to cancel. To remove a crop, reopen it and select **Reset** followed by **Apply crop**.
 - **Adjust** groups the sliders by Light, Color, Detail, Effects, and RGB balance. Double-click a slider to reset it. Exposure is in stops. Other sliders show changes relative to neutral. The JSON tab and saved presets retain the processor's original units.
-- **Compare** lets you drag a divider across the photo. The original follows the same rotation, flips, and crop as the edited preview. The crop button toggles a centered square.
+- **Compare** lets you drag a divider across the photo. The original follows the same rotation, flips, and crop as the edited preview.
 - Use **Ctrl+Z** and **Ctrl+Shift+Z** for undo and redo. On macOS use Command. Click the zoom percentage to toggle actual size and fit. Drag a zoomed photo to pan.
 - **Export** offers JPEG, PNG, and WebP. Leave both dimensions blank to keep the edited size.
 
@@ -118,8 +120,9 @@ Create a breathtaking professional travel and adventure landscape photograph, ho
 | `/` | GET | Main workspace UI. |
 | `/upload` | POST | Uploads image and initializes session state. |
 | `/process` | POST | Returns a processed temporary URL for the current settings. |
+| `/looks.jpg` | GET | Renders a single sheet of 192 × 128 look thumbnails for the selected source and framing. |
 | `/preview` | GET | Generates a high-precision backend preview image. |
-| `/export` | POST | Final 100% quality download of the edited image. |
+| `/export` | POST | Downloads the edited image with the selected size, format, and quality. |
 | `/clear` | POST | Flushes session data and temporary files. |
 
 ---

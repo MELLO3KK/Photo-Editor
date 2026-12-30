@@ -35,12 +35,24 @@
             <button class="primary" id="exportBtn">{{ icon('export') }}Export</button>
         </div>
     </header>
+    <div class="looks" role="group" aria-label="Photo looks">
+        <h2>{{icon('effects')}}Looks</h2>
+        <div id="lookList">
+            {% for name, settings in looks %}
+            <button class="look" data-look="{{name}}" style="--position: {{loop.index0 * 100 / (loop.length-1)}}%"
+                    aria-pressed="{{'true' if loop.first else 'false'}}">
+                <span class="thumbnail">{{icon('check')}}</span>{{name}}
+            </button>
+            {% endfor %}
+        </div>
+    </div>
     <main id="canvasContainer" aria-label="Photo workspace">
         <div id="viewport">
             <div id="picture">
                 <img id="mainPreview" draggable="false" src="{{photo.url}}" alt="Edited photo">
                 <div id="compareLayer" hidden>
                     <img id="originalPreview" draggable="false" alt="Original photo" src="{{photo.url}}">
+                    <span class="before">Before</span><span class="after">After</span>
                     <div class="split"></div>
                     <input id="compareSlider" type="range" min="0" max="100" value="50" aria-label="Before and after split">
                 </div>
@@ -48,7 +60,8 @@
         </div>
         <div id="loading" role="status" hidden>Updating preview…</div>
         <div class="toolbar" role="group" aria-label="Photo tools">
-            {{ tool('cropBtn', 'crop', 'Crop to center square') }}
+            <button class="tool" id="cropBtn" title="Crop photo (C)" aria-label="Crop photo">{{icon('crop')}}<span>Crop</span></button>
+            <i></i>
             {{ tool('rotateLeft', 'left', 'Rotate left') }}
             {{ tool('rotateRight', 'right', 'Rotate right') }}
             {{ tool('flipHorizontal', 'flip', 'Flip horizontally') }}
@@ -68,6 +81,11 @@
             <button data-tab="{{id}}" aria-controls="{{id}}Tab" aria-pressed="{{'true' if loop.first else 'false'}}">{{icon(id)}}{{name}}</button>
             {% endfor %}
         </nav>
+        <div id="lookAmount" hidden>
+            <label for="strength"><span id="lookName"></span> intensity</label>
+            <input id="strength" type="range" min="0" max="100" value="100">
+            <output for="strength" id="strengthValue">100%</output>
+        </div>
         <div class="panel" id="editTab">
             <div class="analysis">
                 <canvas id="histogramCanvas" width="600" height="162" aria-label="RGB histogram"></canvas>
@@ -121,6 +139,36 @@
             <button id="savePresetBtn">{{icon('save')}}Save preset</button>
         </footer>
     </aside>
+    <dialog id="cropDialog" aria-labelledby="cropTitle">
+        <div class="cropHeader">
+            <h2 id="cropTitle">{{icon('crop')}} Crop photo</h2>
+            <output id="cropSize"></output>
+            {{tool('cancelCrop','close','Cancel crop')}}
+        </div>
+        <div id="cropStage">
+            <div id="cropPicture">
+                <img id="cropPreview" draggable="false" alt="Full photo">
+                <div id="cropFrame" tabindex="0" role="group" aria-label="Move crop with arrow keys. Hold Shift to move faster.">
+                    {% for corner in ['nw','ne','sw','se'] %}
+                    <span data-corner="{{corner}}"></span>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+        <div class="cropControls">
+            <label>Aspect ratio
+                <select id="cropAspect">
+                    <option value="">Free</option>
+                    <option value="original">Original</option>
+                    {% for ratio in ['1:1','4:5','3:2','2:3','4:3','3:4','16:9','9:16'] %}
+                    <option>{{ratio}}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <button class="quiet" id="resetCrop">{{icon('left')}}Reset</button>
+            <button class="primary" id="applyCrop">{{icon('check')}}Apply crop</button>
+        </div>
+    </dialog>
     <dialog id="presetDialog" aria-labelledby="saveTitle">
         <form id="saveForm">
             <h2 id="saveTitle">Save preset {{tool('closeSave','close','Close')}}</h2>
@@ -146,9 +194,10 @@
         </form>
     </dialog>
     <div id="toast" role="status" hidden></div>
-    <script type="application/json" id="editorData">{{dict(photo=photo, defaults=defaults)|tojson}}</script>
+    <script type="application/json" id="editorData">{{dict(photo=photo, defaults=defaults, looks=looks)|tojson}}</script>
     <script src="/static/codemirror/codemirror.min.js"></script>
     <script src="/static/codemirror/javascript.min.js"></script>
+    <script src="/static/js/crop.js"></script>
     <script src="/static/js/editor.js"></script>
 </body>
 </html>

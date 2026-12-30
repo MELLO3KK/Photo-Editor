@@ -1,11 +1,13 @@
 import io
+import json
+import math
 import os
 import uuid
 from pathlib import Path
-from flask import Flask, render_template, request, jsonify, session
+from flask import Flask, render_template, request, jsonify, session, send_file
 from werkzeug.utils import secure_filename
-from processor import ImageProcessor
-from PIL import Image
+from processor import ImageProcessor, InvalidCrop, apply_geometry
+from PIL import Image, ImageOps
 
 app = Flask(__name__)
 app.secret_key = os.urandom(24)
@@ -13,6 +15,17 @@ app.secret_key = os.urandom(24)
 # In-memory storage for images (filename: bytes)
 image_store = {}
 SAMPLE_PATH = Path(app.static_folder) / 'Patagonia.png'
+# Shared by the thumbnail renderer and the editor. Omitted settings are neutral.
+LOOKS = {
+    'Original': {},
+    'Vivid': dict(contrast=225, saturation=270, vibrance=160, shadows=140, clarity=150),
+    'Golden': dict(temperature=670, tint=90, shadows=240, sepia=250, contrast=224, saturation=235),
+    'Glacier': dict(temperature=-510, saturation=145, shadows=240, highlights=-140, blue=540),
+    'Noir': dict(saturation=0, contrast=265, exposure=60, clarity=340, vignette=200),
+    'Faded': dict(contrast=158, saturation=142, sepia=210, blacks=280, highlights=-260),
+    'Twilight': dict(temperature=-220, tint=680, red=570, blue=580, saturation=225, shadows=160),
+    'Cinema': dict(contrast=235, saturation=175, tint=-380, temperature=-160, shadows=190, vignette=310),
+}
 ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'webp'}
 EXPORT_FORMATS = {
     'jpeg': ('JPEG', 'image/jpeg', 'jpg'),
@@ -105,7 +118,12 @@ def index():
             photo = dict(name=SAMPLE_PATH.name, url='/static/' + SAMPLE_PATH.name,
                          width=sample.width, height=sample.height, format=sample.format,
                          file_size=SAMPLE_PATH.stat().st_size, sample=True)
-    return render_template('index.html', photo=photo, defaults=defaults)
+    return render_template('index.html', photo=photo, defaults=defaults, looks=list(LOOKS.items()))
+
+
+@app.errorhandler(InvalidCrop)
+def invalid_crop(error):
+    return jsonify(error=str(error)), 400
 
 @app.route('/upload', methods=['POST'])
 def upload_file():
@@ -181,7 +199,6 @@ def uploaded_file(filename):
     if filename not in image_store or filename not in allowed_images:
         return "Not found or unauthorized", 404
     
-    from flask import send_file
     return send_file(io.BytesIO(image_store[filename]), mimetype=image_mimetype(filename))
 
 @app.route('/metadata')
@@ -217,6 +234,29 @@ def editor_image(source):
         return Image.open(io.BytesIO(image_store[filename]))
     return None
 
+@app.get('/looks.jpg')
+def look_thumbnails():
+    original = editor_image(request.args.get('source'))
+    if original is None:
+        return jsonify(error='No image found'), 400
+
+    # Decode the original once and run the filters only on the small thumbnail.
+    with original:
+        try:
+            geometry = json.loads(request.args.get('geometry', '{}'))
+            if not isinstance(geometry, dict) or not math.isfinite(geometry.get('rotation', 0)):
+                raise ValueError
+        except (TypeError, ValueError, OverflowError):
+            return jsonify(error='Invalid geometry'), 400
+        framed = apply_geometry(ImageOps.exif_transpose(original), geometry)
+        tile = ImageOps.fit(framed, (192, 128), method=Image.Resampling.LANCZOS).convert('RGB')
+    sheet = Image.new('RGB', (tile.width, tile.height * len(LOOKS)))
+    for index, settings in enumerate(LOOKS.values()):
+        sheet.paste(ImageProcessor.apply_adjustments(tile, settings.copy()), (0, index * tile.height))
+    stream, mimetype, _ = serialize_image(sheet, {'quality': 90})
+    return send_file(stream, mimetype=mimetype)
+
+
 @app.route('/preview')
 def preview_image():
     original_img = editor_image(request.args.get('source'))
@@ -227,7 +267,6 @@ def preview_image():
     config_param = request.args.get('config')
     if config_param:
         import base64
-        import json
         try:
             settings = json.loads(base64.b64decode(config_param).decode('utf-8'))
         except Exception:
@@ -256,7 +295,6 @@ def preview_image():
     processed_img = ImageProcessor.apply_adjustments(original_img, settings)
     
     # Return image directly with optimized quality for faster previews
-    from flask import send_file
     img_io, mimetype, _ = serialize_image(processed_img, {'format': 'jpeg', 'quality': 85})
     return send_file(img_io, mimetype=mimetype)
 
@@ -270,8 +308,6 @@ def export_image():
     if original_img is None:
         return jsonify({'error': 'No image to export'}), 400
         
-    from flask import send_file
-    
     processed_img = ImageProcessor.apply_adjustments(original_img, settings)
     
     img_io, mimetype, extension = serialize_image(processed_img, export_options)

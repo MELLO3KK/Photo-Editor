@@ -28,7 +28,7 @@ body {
     height: 100vh;
     height: 100dvh;
     display: grid;
-    grid-template: 68px minmax(0, 1fr) / minmax(0, 1fr) clamp(324px, 25vw, 380px);
+    grid-template: 68px minmax(0, 1fr) / clamp(108px, 8.5vw, 132px) minmax(0, 1fr) clamp(324px, 25vw, 380px);
     overflow: hidden;
 }
 
@@ -112,15 +112,95 @@ h1 span {
 .actions i { margin-right: 14px; }
 #exportBtn { margin-left: 6px; padding-inline: 18px; }
 
+/* The sheet uses one tile per row, in the same order as the buttons. */
+.looks {
+    background: #191a1d;
+    border-right: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+.looks h2 { justify-content: center; flex: none; height: 54px; gap: 8px; font-size: 13px; }
+.looks h2 .icon { color: var(--accent); }
+#lookList {
+    overflow: auto;
+    scrollbar-width: none;
+    display: grid;
+    grid-auto-rows: clamp(74px, calc((100dvh - 132px) / 8), 114px);
+    padding: 4px 0;
+}
+.look {
+    padding: 0 14px;
+    height: 100%;
+    flex-direction: column;
+    background: none;
+    border: none;
+    gap: 7px;
+    font-size: 12px;
+    color: #c4c5cb;
+}
+.look:focus-visible { outline-offset: -3px; }
+.look:hover:enabled { background: transparent; }
+.thumbnail {
+    display: block;
+    position: relative;
+    overflow: hidden;
+    width: 100%;
+    aspect-ratio: 3 / 2;
+    max-height: calc(100% - 33px);
+    background: var(--raised);
+    border-radius: 5px;
+    outline-offset: 2px;
+}
+.thumbnail::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 100%;
+    aspect-ratio: 3 / 2;
+    background: var(--sheet, none) center var(--position) / 100% var(--sheet-height) no-repeat;
+}
+.look:hover .thumbnail { outline: 1px solid #aaa; }
+.look[aria-pressed=true] { color: var(--accent); font-weight: 640; }
+.look[aria-pressed=true] .thumbnail { outline: 2px solid var(--accent); }
+.thumbnail svg {
+    display: none;
+    position: absolute;
+    right: 4px;
+    bottom: 4px;
+    border-radius: 50%;
+    width: 16px;
+    height: 16px;
+    padding: 2px;
+    background: var(--accent);
+    color: #191a1d;
+}
+.look[aria-pressed=true] svg { display: block; }
+#lookAmount {
+    display: flex;
+    align-items: center;
+    padding: 14px var(--pad);
+    gap: 12px;
+    border-bottom: 1px solid var(--line);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+#strength { flex: 1; margin: 0; height: 5px; cursor: pointer; }
+#strengthValue { color: var(--accent); width: 34px; text-align: right; }
+
 /* Keep the image and its comparison layer in the same coordinate space. */
 main {
     display: grid;
     grid-template-rows: minmax(0, 1fr) auto;
     justify-items: center;
-    padding: clamp(20px, 3.7vh, 48px) clamp(18px, 2.8vw, 60px) clamp(16px, 3vh, 36px);
+    padding: clamp(18px, 3.2vh, 40px) clamp(16px, 2vw, 48px) clamp(16px, 3vh, 36px);
     gap: clamp(16px, 3vh, 36px);
     position: relative;
     min-height: 0;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
 }
 #viewport {
     width: 100%;
@@ -151,6 +231,17 @@ main {
 }
 #compareSlider { margin: 0; width: 100%; height: 100%; opacity: 0; cursor: ew-resize; }
 #compareLayer:focus-within .split { background: var(--accent); }
+.before, .after {
+    position: absolute;
+    top: 12px;
+    padding: 5px 9px;
+    border-radius: 5px;
+    background: #111b;
+    color: white;
+    font-size: 12px;
+}
+.before { left: 12px; }
+.after { right: 12px; }
 .toolbar {
     background: #222326;
     border: 1px solid #37383c;
@@ -161,7 +252,7 @@ main {
 }
 .toolbar .icon, .actions .tool .icon { width: 19px; height: 19px; }
 #flipVertical svg { transform: rotate(90deg); }
-#compareBtn { width: auto; padding: 0 10px; }
+#cropBtn, #compareBtn { width: auto; padding: 0 10px; }
 #zoom { width: 49px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .drag-hover::after {
     content: 'Drop a photo to import';
@@ -195,7 +286,8 @@ aside {
     background: var(--panel);
     border-left: 1px solid var(--line);
     display: grid;
-    grid-template-rows: 54px minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 54px auto minmax(0, 1fr) auto;
     min-height: 0;
     min-width: 0;
 }
@@ -209,7 +301,8 @@ nav button[aria-pressed=true]::after {
     height: 2px;
     background: var(--accent);
 }
-.panel { overflow: auto; scrollbar-width: thin; scrollbar-color: #45464a transparent; min-width: 0; }
+.panel { grid-row: 3; overflow: auto; scrollbar-width: thin; scrollbar-color: #45464a transparent; min-width: 0; }
+aside footer { grid-row: 4; }
 .analysis { padding: 18px var(--pad) 15px; }
 #histogramCanvas {
     display: block;
@@ -345,6 +438,51 @@ dialog input:not([type=checkbox]), select { width: 100%; height: 39px; padding: 
 .size-options label { display: flex; align-items: center; }
 dialog .primary { height: 40px; }
 
+/* Crop mode keeps its own uncropped, fit-to-window image. */
+#cropDialog {
+    width: min(1120px, 96vw);
+    height: min(920px, 94dvh);
+    max-width: none;
+    max-height: none;
+    padding: 0;
+}
+#cropDialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+#cropDialog::backdrop { background: #07080be0; }
+.cropHeader, .cropControls, .cropControls label {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.cropHeader, .cropControls { padding: 12px 20px; }
+.cropHeader h2 { font-size: 15px; gap: 9px; }
+#cropSize { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
+#cancelCrop, #applyCrop { margin-left: auto; }
+.cropControls select { width: 118px; }
+#cropStage { background: var(--canvas); display: flex; padding: 18px; overflow: hidden; }
+#cropPicture { position: relative; margin: auto; overflow: hidden; user-select: none; touch-action: none; }
+#cropPreview { display: block; width: 100%; height: 100%; }
+#cropFrame {
+    position: absolute;
+    box-shadow: 0 0 0 200vmax #040509a8, inset 0 0 0 1px #fffd;
+    cursor: move;
+    background:
+        linear-gradient(90deg, transparent calc(100% - 1px), #fffa 0) 0 0 / 33.3333% 100%,
+        linear-gradient(transparent calc(100% - 1px), #fffa 0) 0 0 / 100% 33.3333%;
+}
+#cropFrame:focus-visible { outline-offset: -2px; }
+[data-corner] { position: absolute; width: min(32px, 35%); height: min(32px, 35%); border: 0 solid white; filter: drop-shadow(0 1px 2px #0008); }
+[data-corner]::after { content: ''; position: absolute; width: min(15px, 80%); height: min(15px, 80%); border: inherit; }
+[data-corner=nw], [data-corner=se] { cursor: nwse-resize; }
+[data-corner=sw], [data-corner=ne] { cursor: nesw-resize; }
+[data-corner^=n], [data-corner^=n]::after { top: 0; }
+[data-corner^=s], [data-corner^=s]::after { bottom: 0; }
+[data-corner$=w], [data-corner$=w]::after { left: 0; }
+[data-corner$=e], [data-corner$=e]::after { right: 0; }
+[data-corner^=n]::after { border-top-width: 3px; }
+[data-corner^=s]::after { border-bottom-width: 3px; }
+[data-corner$=w]::after { border-left-width: 3px; }
+[data-corner$=e]::after { border-right-width: 3px; }
+
 @media (max-height: 850px) {
     body { grid-template-rows: 60px minmax(0, 1fr); }
     .control { margin-bottom: 4px; }
@@ -352,17 +490,29 @@ dialog .primary { height: 40px; }
     footer { padding-block: 11px; }
     .analysis { padding-block: 14px; }
 }
-@media (max-width: 1030px) {
+@media (max-width: 1120px) {
     :root { --pad: 16px; }
-    body { grid-template-columns: minmax(0, 1fr) 300px; }
+    body { grid-template-columns: 94px minmax(0, 1fr) 300px; }
+    .look { padding-inline: 11px; }
     .toolbar { padding: 5px; gap: 1px; }
     .toolbar i { margin: 0 5px; }
-    #compareBtn span { display: none; }
-    #compareBtn { padding: 0 7px; }
+    #compareBtn span, #cropBtn span { display: none; }
+    #compareBtn, #cropBtn { padding: 0; width: 32px; }
     .file { margin-left: 15px; padding-left: 15px; }
 }
+@media (min-width: 801px) and (max-width: 900px) {
+    .toolbar .tool { width: 29px; }
+    .toolbar i { margin: 0 2px; }
+    #zoom { width: 40px; }
+}
 @media (max-width: 800px) {
-    body { grid-template: 56px minmax(0, 45fr) minmax(0, 55fr) / minmax(0, 1fr); }
+    body { grid-template: 56px minmax(0, 49fr) 80px minmax(0, 51fr) / minmax(0, 1fr); }
+    .looks { grid-row: 3; border: 0; }
+    .looks h2 { display: none; }
+    #lookList { display: flex; padding: 0 8px; height: 100%; }
+    .look { padding: 0 7px; font-size: 11px; flex: none; width: 80px; }
+    .thumbnail { height: 44px; max-height: none; }
+    #lookAmount { padding-block: 9px; }
     header { padding: 0 12px; justify-content: space-between; }
     h1 { font-size: 16px; }
     .aperture { width: 26px; margin-right: 6px; }
@@ -372,7 +522,7 @@ dialog .primary { height: 40px; }
     #uploadBtn { margin-left: 6px; width: 34px; }
     main { padding: 10px 6px 6px; gap: 6px; }
     .toolbar { border: none; padding: 0; background: none; box-shadow: none; }
-    aside { border: none; border-top: 1px solid var(--line); grid-template-rows: 44px minmax(0, 1fr) auto; }
+    aside { border: none; border-top: 1px solid var(--line); grid-template-rows: 44px auto minmax(0, 1fr) auto; }
     .analysis { order: 1; }
     #editTab { display: flex; flex-direction: column; }
     #editorForm { flex: none; }
@@ -385,6 +535,14 @@ dialog .primary { height: 40px; }
     .toolbar i { margin: 0 2px; }
     #zoom { width: 39px; }
 }
+@media (max-width: 540px) {
+    .cropHeader, .cropControls { padding: 10px; gap: 5px; }
+    .cropControls label { font-size: 0; gap: 0; }
+    .cropControls select { font-size: 13px; width: 92px; }
+    .cropControls button { padding: 0 9px; }
+    .cropControls button svg { display: none; }
+    #cropSize { margin-left: auto; }
+}
 @media (max-width: 385px) {
     #exportBtn .icon { display: none; }
     .actions .tool { width: 30px; }
@@ -392,12 +550,23 @@ dialog .primary { height: 40px; }
     .toolbar { gap: 0; }
     #compareBtn { padding: 0; }
 }
-@media (max-height: 540px) and (min-width: 620px) and (orientation: landscape) {
-    body { grid-template: 48px minmax(0, 1fr) / minmax(0, 1fr) 260px; }
+@media (max-height: 540px) and (min-width: 560px) and (orientation: landscape) {
+    body { grid-template: 48px minmax(0, 1fr) / 84px minmax(0, 1fr) 260px; }
+    .looks { grid-row: 2; }
+    #lookList { display: grid; padding: 0; }
+    .look { width: 100%; padding: 0 9px; }
     .file, footer svg, .analysis { display: none; }
-    .toolbar { padding: 0; gap: 0; }
-    .toolbar .tool { width: 30px; }
+    .toolbar { padding: 0; gap: 0; width: min(100%, 410px); }
+    .toolbar .tool:not(#zoom) { flex: 1; width: auto; }
+    .toolbar i { margin: 0 2px; }
     main { padding: 6px; gap: 4px; }
     footer { padding: 5px; }
-    aside { grid-template-rows: 40px minmax(0, 1fr) auto; }
+    aside { grid-template-rows: 40px auto minmax(0, 1fr) auto; }
+}
+@media (max-height: 540px) and (min-width: 560px) and (max-width: 650px) and (orientation: landscape) {
+    body { grid-template-columns: 72px minmax(0, 1fr) 225px; }
+    .thumbnail { height: 36px; }
+    .toolbar i, nav .icon { display: none; }
+    footer { gap: 3px; }
+    #lookAmount { gap: 6px; padding-inline: 8px; }
 }

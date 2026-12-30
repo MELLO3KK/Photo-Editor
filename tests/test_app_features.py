@@ -1,8 +1,11 @@
 import io
+import base64
+import json
 
-from PIL import Image
+import pytest
+from PIL import Image, ImageOps
 
-from app import app, image_store
+from app import app, image_store, LOOKS
 
 
 def make_upload(width=80, height=40, image_format="PNG"):
@@ -120,3 +123,65 @@ def test_phone_orientation_matches_across_metadata_preview_and_export():
         assert Image.open(io.BytesIO(preview.data)).size == (40, 80)
         export = client.post("/export", json={"settings": {}})
         assert Image.open(io.BytesIO(export.data)).size == (40, 80)
+
+
+def test_looks_use_current_framing_and_reject_stale_sources():
+    photo = Image.new("RGB", (80, 40), "blue")
+    photo.paste("red", (0, 0, 40, 40))
+    stream = io.BytesIO()
+    photo.save(stream, "PNG")
+    stream.seek(0)
+    with app.test_client() as client:
+        upload = client.post("/upload", data={"file": (stream, "two.png")}).get_json()
+        geometry = {"rotation": 90, "flip_v": True,
+                    "crop": {"x": 0, "y": 40, "width": 40, "height": 40}}
+        params = {"geometry": json.dumps(geometry), "source": upload["filename"]}
+        response = client.get("/looks.jpg", query_string=params)
+        assert response.mimetype == "image/jpeg"
+        sheet = Image.open(io.BytesIO(response.data))
+        assert sheet.size == (192, 128 * len(LOOKS))
+        red, _, blue = sheet.getpixel((96, 64))
+        assert red > 245 and blue < 10
+        mono = sheet.getpixel((96, 128 * list(LOOKS).index('Noir') + 64))
+        assert max(mono) - min(mono) < 3
+        client.post("/upload", data={"file": (make_upload(), "new.png")})
+        assert client.get("/looks.jpg", query_string=params).status_code == 400
+        assert client.get("/looks.jpg?geometry=bad").status_code == 400
+
+
+def test_off_center_crop_matches_preview_and_lossless_export():
+    photo = Image.linear_gradient("L").resize((100, 80)).convert("RGB")
+    stream = io.BytesIO()
+    photo.save(stream, "PNG")
+    stream.seek(0)
+    settings = {"rotation": 90, "flip_h": True,
+                "crop": {"x": 11, "y": 22, "width": 25, "height": 50}}
+    expected = ImageOps.mirror(photo.rotate(-90, expand=True)).crop((11, 22, 36, 72))
+    with app.test_client() as client:
+        client.post("/upload", data={"file": (stream, "gradient.png")})
+        config = base64.b64encode(json.dumps(settings).encode()).decode()
+        preview = client.get("/preview", query_string={"config": config})
+        rendered = Image.open(io.BytesIO(preview.data))
+        assert rendered.size == expected.size
+        assert abs(rendered.getpixel((0, 0))[0] - expected.getpixel((0, 0))[0]) < 5
+        export = client.post("/export", json={"settings": settings, "export_options": {"format": "png"}})
+        assert Image.open(io.BytesIO(export.data)).tobytes() == expected.tobytes()
+
+
+@pytest.mark.parametrize('crop', [
+    {"x": -1, "y": 0, "width": 5, "height": 5},
+    {"x": 0, "y": 5, "width": 80, "height": 36},
+    {"x": 1, "y": 0, "width": 80, "height": 20},
+    {"x": 0, "y": 0, "width": 0, "height": 20},
+    {"x": 0.5, "y": 0, "width": 5, "height": 5},
+    {},
+])
+def test_invalid_crop_rejected_by_every_renderer(crop):
+    with app.test_client() as client:
+        client.post("/upload", data={"file": (make_upload(), "photo.png")})
+        settings = {"crop": crop}
+        config = base64.b64encode(json.dumps(settings).encode()).decode()
+        assert client.get("/preview", query_string={"config": config}).status_code == 400
+        assert client.get("/looks.jpg", query_string={"geometry": json.dumps(settings)}).status_code == 400
+        assert client.post("/export", json={"settings": settings}).status_code == 400
+        assert client.post("/process", json={"settings": settings}).status_code == 400

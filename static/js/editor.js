@@ -3,6 +3,7 @@
     const data = JSON.parse($('editorData').textContent);
     const DEFAULTS = data.defaults;
     const PRESETS_STORAGE_KEY = 'photoEditor.presets.v2';
+    const DRAFT_STORAGE_KEY = 'photoEditor.draft.v1';
 
     const builtinPresets = [
         {
@@ -55,7 +56,8 @@
 
     let photo = data.photo;
     let state = { ...DEFAULTS };
-    let history = [JSON.stringify(state)];
+    let activeLook = null;
+    let history = [];
     let historyIndex = 0;
     let presets = loadPresets();
     const source = () => photo.sample ? 'sample' : photo.filename;
@@ -63,6 +65,10 @@
     const viewport = $('viewport');
     const comparison = $('compareLayer');
     const controls = [...document.querySelectorAll('[data-param]')];
+    const looks = new Map(data.looks);
+    const lookButtons = [...document.querySelectorAll('[data-look]')];
+    $('lookList').style.setProperty('--sheet-height', looks.size * 100 + '%');
+    const geometry = ({rotation, flip_h, flip_v, crop}) => ({rotation, flip_h, flip_v, crop});
     const editor = CodeMirror($('jsonEditorContainer'), {
         mode: 'application/json', lineNumbers: true, tabSize: 2,
         lineWrapping: true, screenReaderLabel: 'Photo settings JSON'
@@ -98,20 +104,85 @@
         $('flipHorizontal').setAttribute('aria-pressed', state.flip_h);
         $('flipVertical').setAttribute('aria-pressed', state.flip_v);
         $('cropBtn').setAttribute('aria-pressed', !!state.crop);
-        $('cropBtn').title = state.crop ? 'Remove crop' : 'Crop to center square';
+        $('cropBtn').title = state.crop ? 'Edit crop (C)' : 'Crop photo (C)';
         $('undoBtn').disabled = historyIndex === 0;
         $('redoBtn').disabled = historyIndex === history.length - 1;
         $('jsonStatus').textContent = 'Settings synced';
         $('jsonStatus').classList.remove('error');
+        const {width, height} = dimensions(state);
+        $('imageDimensions').textContent = width + ' × ' + height + ' px';
+        syncLooks();
     }
 
-    function update(next, {record = true, fromCode = false} = {}) {
+    function syncLooks() {
+        const selection = activeLook?.name ??
+            (controls.every(row => state[row.dataset.param] === DEFAULTS[row.dataset.param]) ? 'Original' : null);
+        for (const button of lookButtons) {
+            button.setAttribute('aria-pressed', button.dataset.look === selection);
+        }
+        $('lookAmount').hidden = !activeLook;
+        if (activeLook) {
+            $('lookName').textContent = activeLook.name;
+            $('strength').value = activeLook.strength;
+            $('strengthValue').value = activeLook.strength + '%';
+        }
+        const query = new URLSearchParams({source: source(), geometry: JSON.stringify(geometry(state))});
+        $('lookList').style.setProperty('--sheet', 'url("/looks.jpg?' + query + '")');
+    }
+
+    function applyLook(name, strength, record) {
+        const next = {...DEFAULTS, ...geometry(state)};
+        for (const [key, target] of Object.entries(looks.get(name))) {
+            next[key] += (target - DEFAULTS[key]) * strength / 100;
+        }
+        update(next, {record, look: name === 'Original' ? null : {name, strength}});
+    }
+    for (const button of lookButtons) {
+        button.onclick = () => applyLook(button.dataset.look, 100, true);
+    }
+    $('strength').oninput = () => applyLook(activeLook.name, +$('strength').value, false);
+    $('strength').onchange = () => applyLook(activeLook.name, +$('strength').value, true);
+
+    // Keep a bounded window around the current edit for refresh recovery.
+    // Only the settings and source identifier go into per-tab storage.
+    function saveDraft() {
+        const start = Math.max(0, historyIndex - 100);
+        const entries = history.slice(start, historyIndex + 101);
+        try {
+            sessionStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({
+                source: source(), entries, index: historyIndex - start
+            }));
+        } catch { /* Editing still works without browser storage. */ }
+    }
+
+    function restoreDraft() {
+        try {
+            const draft = JSON.parse(sessionStorage.getItem(DRAFT_STORAGE_KEY));
+            if (draft?.source !== source() || !Number.isInteger(draft.index) || !draft.entries[draft.index]) return false;
+            const entries = draft.entries.map(entry => {
+                const {state, look} = JSON.parse(entry);
+                if (look && (!looks.has(look.name) || !Number.isInteger(look.strength)
+                    || look.strength < 0 || look.strength > 100)) throw Error('Invalid look');
+                return JSON.stringify({state: readSettings(state), look});
+            });
+            history = entries;
+            historyIndex = draft.index;
+            stepHistory(0);
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    function update(next, {record = true, fromCode = false, look = null} = {}) {
         state = next;
-        const snapshot = JSON.stringify(state);
+        activeLook = look;
+        const snapshot = JSON.stringify({state, look});
         if (record && snapshot !== history[historyIndex]) {
             history.splice(historyIndex + 1);
             history.push(snapshot);
-            historyIndex++;
+            historyIndex = history.length - 1;
+            saveDraft();
         }
         if (!fromCode) editor.setValue(JSON.stringify(state, null, 2));
         syncControls();
@@ -122,7 +193,9 @@
     function stepHistory(step) {
         if (!history[historyIndex + step]) return;
         historyIndex += step;
-        update(JSON.parse(history[historyIndex]), {record: false});
+        const {state, look} = JSON.parse(history[historyIndex]);
+        update(state, {record: false, look});
+        if (step) saveDraft();
     }
 
     $('undoBtn').onclick = () => stepHistory(-1);
@@ -131,6 +204,7 @@
     document.addEventListener('keydown', event => {
         if (event.target.matches('input:not([type=range]), textarea, select') || document.querySelector('dialog[open]')) return;
         if (event.key === 'Escape') setCompare(false);
+        if (event.key.toLowerCase() === 'c' && !event.ctrlKey && !event.metaKey && !event.altKey) $('cropBtn').click();
         if (!(event.ctrlKey || event.metaKey)) return;
         const key = event.key.toLowerCase();
         if (key === 'z' || key === 'y') {
@@ -162,7 +236,7 @@
         range.ondblclick = () => update({...state, [key]: DEFAULTS[key]});
         number.onfocus = () => number.select();
         number.oninput = () => apply(number, false);
-        number.onblur = () => update({...state});
+        number.onblur = () => update({...state}, {look: activeLook});
         number.onkeydown = event => {
             if (event.key === 'Enter') number.blur();
         };
@@ -184,33 +258,55 @@
 
     function dimensions(settings) {
         if (settings.crop) return settings.crop;
-        if (settings.rotation % 180) return {width: photo.height, height: photo.width};
-        return photo;
-    }
-    function squareCrop(settings) {
-        const {width, height} = dimensions({...settings, crop: null});
-        const size = Math.min(width, height);
-        return {x: Math.round((width-size)/2), y: Math.round((height-size)/2), width: size, height: size};
+        if (settings.rotation % 180 === 0) return photo;
+        if (settings.rotation % 90 === 0) return {width: photo.height, height: photo.width};
+        // The JSON editor also accepts arbitrary rotation. Pillow expands the
+        // transformed bounds out to the nearest whole pixels on both sides.
+        const angle = settings.rotation * Math.PI / 180;
+        const c = Math.abs(Math.cos(angle)), s = Math.abs(Math.sin(angle));
+        const expand = (w, h) => 2 * Math.ceil((w + w*c + h*s) / 2) - w;
+        return {width: expand(photo.width, photo.height), height: expand(photo.height, photo.width)};
     }
     function rotate(delta) {
-        const next = {...state, rotation: (state.rotation + delta + 360) % 360};
+        // The processor flips after rotation. Swap the axes to rotate what is visible.
+        const next = {...state, rotation: (state.rotation + delta + 360) % 360,
+            flip_h: state.flip_v, flip_v: state.flip_h};
         if (state.crop) {
             const {x, y, width, height} = state.crop;
             const bounds = dimensions({...state, crop: null});
-            const clockwise = (delta > 0) !== (state.flip_h !== state.flip_v);
+            const clockwise = delta > 0;
             next.crop = {
                 x: clockwise ? bounds.height - y - height : y,
                 y: clockwise ? x : bounds.width - x - width,
                 width: height, height: width
             };
         }
-        update(next);
+        update(next, {look: activeLook});
+    }
+    function flip(axis) {
+        const next = {...state, [axis]: !state[axis]};
+        if (state.crop) {
+            const {width, height} = dimensions({...state, crop: null});
+            const crop = {...state.crop};
+            if (axis === 'flip_h') crop.x = width - crop.x - crop.width;
+            else crop.y = height - crop.y - crop.height;
+            next.crop = crop;
+        }
+        update(next, {look: activeLook});
     }
     $('rotateLeft').onclick = () => rotate(-90);
     $('rotateRight').onclick = () => rotate(90);
-    $('flipHorizontal').onclick = () => update({...state, flip_h: !state.flip_h});
-    $('flipVertical').onclick = () => update({...state, flip_v: !state.flip_v});
-    $('cropBtn').onclick = () => update({...state, crop: state.crop ? null : squareCrop(state)});
+    $('flipHorizontal').onclick = () => flip('flip_h');
+    $('flipVertical').onclick = () => flip('flip_v');
+    const cropEditor = createCropEditor(crop => {
+        setZoom(null);
+        update({...state, crop}, {look: activeLook});
+    }, notify);
+    $('cropBtn').onclick = () => {
+        const full = {...state, crop: null};
+        const url = Object.keys(DEFAULTS).every(key => full[key] === DEFAULTS[key]) ? photo.url : previewUrl(full);
+        cropEditor.open(url, state.crop);
+    };
 
     // A CSS approximation provides immediate drag feedback while the server
     // renders the accurate result. Only the most recent result may replace it.
@@ -272,7 +368,14 @@
         if (active) refreshOriginal();
     }
     $('compareBtn').onclick = () => setCompare(comparison.hidden);
-    $('compareSlider').oninput = () => comparison.style.setProperty('--split', $('compareSlider').value + '%');
+    function updateSplit() {
+        const split = +$('compareSlider').value;
+        comparison.style.setProperty('--split', split + '%');
+        comparison.querySelector('.before').hidden = comparison.clientWidth * split / 100 < 80;
+        comparison.querySelector('.after').hidden = comparison.clientWidth * (100 - split) / 100 < 70;
+    }
+    $('compareSlider').oninput = updateSplit;
+    new ResizeObserver(updateSplit).observe(comparison);
     $('compareSlider').oninput();
 
     let zoom = null;
@@ -352,7 +455,7 @@
         $('sample').hidden = !photo.sample;
         const bytes = photo.file_size;
         const size = bytes >= 1048576 ? (bytes/1048576).toFixed(2) + ' MB' : Math.ceil(bytes/1024) + ' KB';
-        $('imageMeta').innerHTML = `${photo.width} × ${photo.height} px <b></b> ${photo.format} <b></b> ${size}`;
+        $('imageMeta').innerHTML = `<span id="imageDimensions"></span> <b></b> ${photo.format} <b></b> ${size}`;
     }
     preview.onload = () => {
         resizePicture();
@@ -363,7 +466,7 @@
         if (!file || importing) return;
         if (!/\.(png|jpe?g|webp)$/i.test(file.name)) return notify('Choose a JPG, PNG or WebP image.');
         importing = true;
-        $('uploadBtn').disabled = $('exportBtn').disabled = true;
+        $('uploadBtn').disabled = $('exportBtn').disabled = $('cropBtn').disabled = true;
         notify('Importing photo…');
         const form = new FormData();
         form.append('file', file);
@@ -373,7 +476,7 @@
             if (!result.success) return notify(result.error);
             photo = result;
             showMetadata();
-            history = [JSON.stringify(DEFAULTS)];
+            history = [];
             historyIndex = 0;
             setCompare(false);
             setZoom(null);
@@ -384,7 +487,7 @@
             notify('Could not import this photo. Try again.');
         } finally {
             importing = false;
-            $('uploadBtn').disabled = $('exportBtn').disabled = false;
+            $('uploadBtn').disabled = $('exportBtn').disabled = $('cropBtn').disabled = false;
         }
     }
     $('uploadBtn').onclick = () => $('imageInput').click();
@@ -402,6 +505,7 @@
     document.ondrop = event => {
         event.preventDefault();
         $('canvasContainer').classList.remove('drag-hover');
+        if (document.querySelector('dialog[open]')) return;
         upload(event.dataTransfer.files[0]);
     };
 
@@ -420,6 +524,14 @@
                 throw Error('Invalid value for ' + key + '.');
             }
             next[key] = value;
+        }
+        if (next.crop) {
+            const bounds = dimensions({...next, crop: null});
+            const {x, y, width, height} = next.crop;
+            if (x < 0 || y < 0 || x + width > bounds.width || y + height > bounds.height) {
+                throw Error('Crop must fit inside this photo.');
+            }
+            next.crop = {x, y, width, height};
         }
         return next;
     }
@@ -601,6 +713,7 @@
     };
 
     showMetadata();
-    update(state);
+    if (!restoreDraft()) update(state);
+    else if (historyIndex > 0) notify('Edits restored.');
     if (preview.complete && preview.naturalWidth) preview.onload();
 })();
